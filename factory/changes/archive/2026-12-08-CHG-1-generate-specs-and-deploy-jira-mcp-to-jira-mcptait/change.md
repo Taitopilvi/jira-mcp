@@ -2,7 +2,7 @@
 id: CHG-1
 title: Generate specs and deploy Jira MCP to jira-mcp.taitopilvi.apps
 project: prj_3d7a81bd
-status: Implementing
+status: Archived
 revision: 13
 tier_floor: 1
 capabilities: []
