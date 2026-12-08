@@ -9,9 +9,10 @@ export interface JiraUser {
 }
 
 export interface JiraConfig {
+  /** Atlassian API gateway base for the user's site, e.g. `https://api.atlassian.com/ex/jira/{cloudId}`. */
   baseUrl?: string;
-  email?: string;
-  apiToken?: string;
+  /** The signed-in user's Atlassian OAuth access token. */
+  accessToken?: string;
 }
 
 export interface JiraIssue {
@@ -33,21 +34,16 @@ export class JiraClient {
   ) {}
 
   async getUsers(query?: string, limit = 50): Promise<JiraUser[]> {
-    const { baseUrl, email, apiToken } = this.config;
-    if (!baseUrl || !email || !apiToken) {
-      throw new Error(
-        'Jira user lookup requires the JiraBaseUrl stack parameter and X-Jira-Email and X-Jira-Token headers',
-      );
-    }
+    const { baseUrl, accessToken } = this.requireConfig('Jira user lookup');
 
     const users: JiraUser[] = [];
     const pageSize = 1000;
     let startAt = 0;
     while (true) {
       const params = new URLSearchParams({ startAt: String(startAt), maxResults: String(pageSize) });
-      const response = await this.fetcher(`${baseUrl.replace(/\/$/, '')}/rest/api/3/users/search?${params}`, {
+      const response = await this.fetcher(`${baseUrl}/rest/api/3/users/search?${params}`, {
         headers: {
-          authorization: `Basic ${Buffer.from(`${email}:${apiToken}`).toString('base64')}`,
+          authorization: `Bearer ${accessToken}`,
           accept: 'application/json',
         },
         signal: AbortSignal.timeout(20_000),
@@ -77,12 +73,12 @@ export class JiraClient {
   }
 
   async getIssues(query: string, limit = 50, projectKey?: string): Promise<JiraIssue[]> {
-    const { baseUrl, email, apiToken } = this.requireConfig('Jira issue lookup');
+    const { baseUrl, accessToken } = this.requireConfig('Jira issue lookup');
     const params = new URLSearchParams({ query });
     if (projectKey) params.set('currentJQL', `project = "${projectKey}"`);
     const response = await this.fetcher(`${baseUrl}/rest/api/3/issue/picker?${params}`, {
       headers: {
-        authorization: `Basic ${Buffer.from(`${email}:${apiToken}`).toString('base64')}`,
+        authorization: `Bearer ${accessToken}`,
         accept: 'application/json',
       },
       signal: AbortSignal.timeout(20_000),
@@ -108,7 +104,7 @@ export class JiraClient {
 
   async getIssueKeys(issueIds: string[]): Promise<Map<string, string>> {
     if (issueIds.length === 0) return new Map();
-    const { baseUrl, email, apiToken } = this.requireConfig('Jira issue-key lookup');
+    const { baseUrl, accessToken } = this.requireConfig('Jira issue-key lookup');
     const result = new Map<string, string>();
 
     for (let offset = 0; offset < issueIds.length; offset += 100) {
@@ -116,7 +112,7 @@ export class JiraClient {
       const response = await this.fetcher(`${baseUrl}/rest/api/3/search/jql`, {
         method: 'POST',
         headers: {
-          authorization: `Basic ${Buffer.from(`${email}:${apiToken}`).toString('base64')}`,
+          authorization: `Bearer ${accessToken}`,
           accept: 'application/json',
           'content-type': 'application/json',
         },
@@ -140,16 +136,16 @@ export class JiraClient {
   async getIssueId(issueKey: string): Promise<string> {
     const issues = await this.searchByJql(`key = "${issueKey}"`, 1);
     const issue = issues.find((candidate) => candidate.key.toUpperCase() === issueKey.toUpperCase());
-    if (!issue) throw new Error(`Jira issue ${issueKey} was not found or is not visible to the configured user`);
+    if (!issue) throw new Error(`Jira issue ${issueKey} was not found or is not visible to your Jira account`);
     return issue.id;
   }
 
   private async searchByJql(jql: string, maxResults: number): Promise<Array<{ id: string; key: string }>> {
-    const { baseUrl, email, apiToken } = this.requireConfig('Jira issue lookup');
+    const { baseUrl, accessToken } = this.requireConfig('Jira issue lookup');
     const response = await this.fetcher(`${baseUrl}/rest/api/3/search/jql`, {
       method: 'POST',
       headers: {
-        authorization: `Basic ${Buffer.from(`${email}:${apiToken}`).toString('base64')}`,
+        authorization: `Bearer ${accessToken}`,
         accept: 'application/json',
         'content-type': 'application/json',
       },
@@ -165,12 +161,8 @@ export class JiraClient {
   }
 
   private requireConfig(operation: string): Required<JiraConfig> {
-    const { baseUrl, email, apiToken } = this.config;
-    if (!baseUrl || !email || !apiToken) {
-      throw new Error(
-        `${operation} requires the JiraBaseUrl stack parameter and X-Jira-Email and X-Jira-Token headers`,
-      );
-    }
-    return { baseUrl: baseUrl.replace(/\/$/, ''), email, apiToken };
+    const { baseUrl, accessToken } = this.config;
+    if (!baseUrl || !accessToken) throw new Error(`${operation} requires a signed-in Atlassian account`);
+    return { baseUrl: baseUrl.replace(/\/$/, ''), accessToken };
   }
 }
