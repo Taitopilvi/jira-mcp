@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -74,4 +74,20 @@ describe('offline CDK synthesis', () => {
     expect(assetDirs.some((dir) => existsSync(join(outDir, dir, 'app.cjs.map')))).toBe(true);
     expect(existsSync(join(root, 'cdk.context.json'))).toBe(false);
   });
+
+  it('AC-1: the artifact set (cdk.out/ and node_modules/) is enough to run the CDK CLI in an empty directory', () => {
+    // Mirrors the Factory deploy step: only the artifacts, no checkout, no install.
+    const staging = join(workDir, 'deploy');
+    mkdirSync(staging);
+    cpSync(outDir, join(staging, 'cdk.out'), { recursive: true });
+    symlinkSync(join(root, 'node_modules'), join(staging, 'node_modules'), 'dir');
+    expect(readdirSync(staging).toSorted()).toEqual(['cdk.out', 'node_modules']);
+    const stacks = execFileSync('npx', ['--no-install', 'cdk', 'ls', '--app', 'cdk.out', '--no-notices'], {
+      cwd: staging,
+      env: offlineEnv(workDir),
+      encoding: 'utf8',
+      stdio: 'pipe',
+    });
+    expect(stacks.trim().split('\n')).toContain('jira-mcp');
+  }, 120_000);
 });

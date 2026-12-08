@@ -1,0 +1,12 @@
+version: 1
+build:
+  image: node22
+  command: npm ci && npm run build
+  # cdk.out/ holds the synthesised template and Lambda asset; node_modules/ holds the local CDK CLI for npx.
+  artifacts: [cdk.out/, node_modules/]
+environments:
+  - name: production
+    deploy: npx --no-install cdk deploy --app cdk.out --all --require-approval never --no-notices
+    smoke: curl -fsS -o /dev/null https://jira-mcp.taitopilvi.apps/health
+    smoke_timeout_seconds: 300
+    requires_approval: false
