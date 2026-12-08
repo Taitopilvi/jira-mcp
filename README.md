@@ -1,6 +1,6 @@
 # Tempo MCP
 
-A stateless, serverless MCP server for Tempo Timesheets. It runs on AWS Lambda behind API Gateway and exposes seven tools:
+A serverless MCP server for Tempo Timesheets with OAuth sign-in. It runs on AWS Lambda behind API Gateway and exposes seven tools:
 
 - `get_issues` searches Jira by issue key or summary and returns issue ID/key mappings.
 - `get_users` searches Jira users and returns display-name/email-to-account-ID mappings.
@@ -19,33 +19,41 @@ Production runs at `https://jira-mcp.taitopilvi.app`:
 - MCP: `https://jira-mcp.taitopilvi.app/mcp`
 - Health (no credentials needed): `https://jira-mcp.taitopilvi.app/health`, which returns `{"status":"ok"}`
 
-Configure your MCP client with the MCP URL and send your personal credentials in these headers:
+### Connecting a client
 
-- `X-Tempo-Token`: your Tempo API token.
-- `X-Jira-Email` and `X-Jira-Token`: your Atlassian account email and API token.
-
-Requests missing any of these headers are rejected with 401. The tools and the credential headers are the same as before the move to the new address.
-
-The server forwards your credentials to Tempo and Jira, so every call runs with your own permissions. The Jira site URL is the non-secret `JIRA_BASE_URL` setting, `https://taitopilvi.atlassian.net`, configured in `infra/config.ts`. A basic client entry commonly looks like:
+Add only the MCP URL to your client. No tokens or headers are needed:
 
 ```json
 {
   "mcpServers": {
     "tempo": {
-      "url": "https://jira-mcp.taitopilvi.app/mcp",
-      "headers": {
-        "X-Tempo-Token": "YOUR_TEMPO_API_TOKEN",
-        "X-Jira-Email": "you@example.com",
-        "X-Jira-Token": "YOUR_ATLASSIAN_API_TOKEN"
-      }
+      "url": "https://jira-mcp.taitopilvi.app/mcp"
     }
   }
 }
 ```
 
-Exact client configuration syntax varies by MCP host.
+In Claude Code: `claude mcp add --transport http tempo https://jira-mcp.taitopilvi.app/mcp`. Exact client configuration syntax varies by MCP host.
 
-For a scoped Jira API token, user lookup needs the existing user-read scopes. Issue search and worklog issue-key enrichment need `read:issue-details:jira`, `read:field.default-value:jira`, `read:field.option:jira`, and `read:field:jira`. The Jira account must also be able to browse the projects whose issues should appear.
+On first use, the client opens a browser:
+
+1. This server's consent page names the client and asks you to continue.
+2. Atlassian asks you to allow Jira access (`read:jira-user`, `read:jira-work`, `offline_access`) for `https://taitopilvi.atlassian.net`.
+3. Tempo asks you to allow Tempo access.
+
+The client then receives its own tokens and refreshes them automatically. You sign in again only after about 90 days of inactivity or if you revoke the Atlassian or Tempo access. Every Jira and Tempo call runs with your own permissions.
+
+OAuth is the only way to authenticate: the earlier `X-Tempo-Token`, `X-Jira-Email` and `X-Jira-Token` headers are no longer accepted (CHG-4).
+
+### How sign-in works
+
+The MCP server is its own OAuth 2.1 authorization server, because Atlassian and Tempo do not support the dynamic client registration that MCP clients use:
+
+- Discovery: `/mcp` answers 401 with a `WWW-Authenticate` challenge pointing to `/.well-known/oauth-protected-resource/mcp`, which names this server's `/.well-known/oauth-authorization-server`.
+- Clients register at `/register` (public clients only), then authorize at `/authorize` with S256 PKCE and exchange codes at `/token`.
+- After the consent page, the server sends you to Atlassian and then Tempo. Their callbacks are `/oauth/callback/atlassian` and `/oauth/callback/tempo`.
+- The server keeps your Atlassian and Tempo tokens and gives the client only its own opaque tokens. Access tokens last one hour, and refresh tokens rotate on every use.
+- Jira is called through `https://api.atlassian.com/ex/jira/{cloudId}` for the configured site only. Sign-in is refused if your Atlassian consent does not include it.
 
 ## Development
 
@@ -57,11 +65,21 @@ npm run verify   # format check, lint, type-check, dependency rules, tests
 npm run build    # type-check, bundle the Lambda with esbuild, test, and `cdk synth` to cdk.out/
 ```
 
-Tests cover the MCP tools, credential handling, pagination and summary calculations without contacting Tempo or Jira, and synthesise the CDK stack offline.
+Tests cover the MCP tools, the OAuth flow, pagination and summary calculations without contacting Tempo or Jira, and synthesise the CDK stack offline.
 
 ## Infrastructure and releases
 
-The infrastructure is an AWS CDK application in `infra/` (stack `jira-mcp`, account `729867313907`, region `eu-north-1`). It creates the Node.js 22 arm64 Lambda, the HTTP API (`ANY /mcp`, `GET /health`), a DNS-validated regional ACM certificate, the API Gateway custom domain, and a Route 53 alias record for `jira-mcp.taitopilvi.app`. Every resource is tagged `factory:project=prj_3d7a81bd`.
+The infrastructure is an AWS CDK application in `infra/` (stack `jira-mcp`, account `729867313907`, region `eu-north-1`). It creates the Node.js 22 arm64 Lambda, the HTTP API (`ANY /mcp`, `GET /health` and the OAuth routes), a DynamoDB table for OAuth state, a DNS-validated regional ACM certificate, the API Gateway custom domain, and a Route 53 alias record for `jira-mcp.taitopilvi.app`. Every resource is tagged `factory:project=prj_3d7a81bd`.
+
+### OAuth apps and secret
+
+Two OAuth apps and one secret are created outside the stack before a release:
+
+- **Atlassian:** an OAuth 2.0 (3LO) app in the Atlassian developer console with the Jira API scopes `read:jira-user` and `read:jira-work`. Its callback URL is `https://jira-mcp.taitopilvi.app/oauth/callback/atlassian`, and its distribution must allow the Taitopilvi site.
+- **Tempo:** an OAuth app in Tempo settings, created by a Jira admin, with redirect URI `https://jira-mcp.taitopilvi.app/oauth/callback/tempo`. The Tempo authorize and token URLs are `TEMPO_AUTHORIZE_URL` and `TEMPO_TOKEN_URL` in `infra/config.ts`. Confirm them for this Tempo installation; a Forge-installed Tempo uses a different authorize URL.
+- **Secret:** a Secrets Manager secret named `jira-mcp/oauth` in account `729867313907`, `eu-north-1`, with the JSON value `{"atlassianClientId": "…", "atlassianClientSecret": "…", "tempoClientId": "…", "tempoClientSecret": "…"}`. The stack imports it by name and grants the function read access only. The value never appears in the repository or the template.
+
+The stack output `OAuthCallbackUrls` lists both callback URLs. Without the apps and the secret, the endpoint deploys and `/health` passes, but sign-in fails.
 
 ### DNS and certificate validation
 
@@ -90,7 +108,8 @@ The previous SAM deployment (stack `tempo-mcp`, `https://tempo.mcp.bots.taitopil
 
 ## Security and operational notes
 
-- Caller credentials from `X-Tempo-Token`, `X-Jira-Email`, and `X-Jira-Token` are forwarded to Tempo and Jira for that request only; they are not stored or cached.
-- The endpoint has no separate API key. The server holds no credentials of its own, so a caller can only do what their own Tempo and Jira tokens allow. Invalid tokens are rejected by Tempo or Jira, not by this server.
-- Give personal Tempo and Jira tokens only the scopes they need and rotate them regularly.
+- The server stores client registrations, in-progress sign-ins, its own tokens and each user's Atlassian and Tempo tokens in the DynamoDB table, encrypted at rest. Its own tokens and codes are stored only as SHA-256 hashes. Every item expires through the `ttl` attribute, and deleting the table only signs everyone out.
+- Atlassian and Tempo tokens never leave the server. A client can do only what its signed-in user can do in Jira and Tempo.
+- Every sign-in shows this server's consent page naming the requesting client, because the upstream apps use one shared client ID. Only approve sign-ins you started yourself.
+- Sign-ins are bound to the browser with a `__Host-` HttpOnly cookie and `state`. Codes are single use and bound to the client, redirect URI and PKCE verifier.
 - Tempo may rate-limit large reads. Keep summary date ranges reasonably small; the implementation follows pagination links and reports Tempo errors to the MCP caller.
