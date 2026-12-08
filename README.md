@@ -76,12 +76,13 @@ Earlier answers about the superseded `taitopilvi.apps` name are not evidence for
 
 Until both are confirmed, the release stays blocked. The custom domain is not replaced with the default execute-api URL.
 
-Recorded answers from the change review (CHG-2), given by the reviewer for the corrected `.app` name:
+Recorded answers from the change review (CHG-2), confirmed on 2026-12-08 for the corrected `.app` name:
 
-- **Hosted zone:** `Z02981463O900APNVEBFN` is the active public hosted zone for `taitopilvi.app`.
-- **CAA:** CAA for `jira-mcp.taitopilvi.app` and its parent domains allows Amazon.
+- **Hosted zone:** `Z02981463O900APNVEBFN` is the active public hosted zone for `taitopilvi.app` (`taitopilvi.app.`) in account `729867313907`, and the only `taitopilvi.app` zone in that account. Route 53 lists its nameservers as `ns-865.awsdns-44.net`, `ns-1931.awsdns-49.co.uk`, `ns-1245.awsdns-27.org` and `ns-374.awsdns-46.com`.
+- **Delegation:** public delegation to this zone is shown by ACM having issued a DNS-validated certificate for `device-budget.taitopilvi.app` (account `729867313907`, `eu-north-1`) through validation records in this zone.
+- **CAA:** the `taitopilvi.app` zone has no CAA records, so none apply to `jira-mcp.taitopilvi.app` or `taitopilvi.app`. The issued `device-budget.taitopilvi.app` certificate shows that the CAA policy that does apply (`.app`) allows Amazon. CAA for `jira-mcp.taitopilvi.app` and its parent domains allows Amazon.
 
-These are statements from the DNS owner, not results of repository tests or `cdk synth`.
+These answers come from checks against the AWS account and ACM, not from repository tests or `cdk synth`. The release itself is still the end-to-end check.
 
 Releases are managed by Software Factory as described in `factory/deploy.yaml`: after a merge, Factory runs `npm ci && npm run build`, ships `cdk.out/` and `node_modules/` as artifacts, runs `cdk deploy --app cdk.out` with approval prompts disabled, and smoke-tests `https://jira-mcp.taitopilvi.app/health`. If the smoke test does not pass within 300 seconds, Factory redeploys the previous build. Nobody deploys by hand.
 
