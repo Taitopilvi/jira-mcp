@@ -9,3 +9,13 @@ export const JIRA_BASE_URL = 'https://taitopilvi.atlassian.net';
 
 /** Directory holding the esbuild bundle produced by `npm run bundle`. */
 export const DEFAULT_LAMBDA_ASSET_PATH = 'dist/lambda';
+
+/** Public hostname served by the API Gateway custom domain. */
+export const DOMAIN_NAME = 'jira-mcp.taitopilvi.apps';
+
+/**
+ * Existing Route 53 public hosted zone for `taitopilvi.apps` in the deployment account.
+ * Referenced by explicit attributes so synthesis never performs a lookup.
+ */
+export const HOSTED_ZONE_ID = 'Z02981463O900APNVEBFN';
+export const HOSTED_ZONE_NAME = 'taitopilvi.apps';

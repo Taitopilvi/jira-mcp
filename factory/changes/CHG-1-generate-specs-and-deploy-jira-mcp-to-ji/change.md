@@ -194,7 +194,7 @@ Every taggable AWS resource created for the application SHALL carry the cost all
 ## Plan
 - [x] 1. Add characterization coverage for the existing service: unauthenticated `/health`, required MCP headers, exact seven-tool discovery, and Jira base-URL use, keeping the Requirements baseline tied to the existing Vitest suite. (AC-3, AC-4)
 - [x] 2. Add the CDK application and an environment-agnostic production stack; replace the SAM-oriented npm build with type-checking, tests, esbuild bundling, and `cdk synth`, add the required CDK dependencies/configuration, and add synth tests for Lambda, HTTP API routes/CORS, runtime configuration, and project tags. (AC-1, AC-2, AC-7)
-- [ ] 3. Add the regional ACM certificate, API Gateway custom domain, explicit hosted-zone attributes, DNS validation/alias records, TLS routing, and endpoint outputs for `jira-mcp.taitopilvi.apps`; extend synth tests to prove there is no lookup context. (AC-5)
+- [x] 3. Add the regional ACM certificate, API Gateway custom domain, explicit hosted-zone attributes, DNS validation/alias records, TLS routing, and endpoint outputs for `jira-mcp.taitopilvi.apps`; extend synth tests to prove there is no lookup context. (AC-5)
 - [ ] 4. Add `factory/deploy.yaml` with the Node.js 22 offline build, `cdk.out/` plus the local CDK runtime artifacts, artifact-only CDK production deploy, project smoke URL, and 300-second timeout; verify the artifact set is complete in an empty staging directory. (AC-1, AC-6, AC-8)
 - [ ] 5. Remove the obsolete SAM/Makefile deployment path and update README and related repository documentation for the unchanged MCP tools, new endpoint/header configuration, non-secret Jira URL setting, explicit DNS inputs, and Factory-managed releases. (AC-8, AC-9)
 
