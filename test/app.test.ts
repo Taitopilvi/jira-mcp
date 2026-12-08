@@ -2,7 +2,10 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handler } from '../src/app.js';
 
-interface ToolCall { name: string; arguments: Record<string, unknown> }
+interface ToolCall {
+  name: string;
+  arguments: Record<string, unknown>;
+}
 
 const deleteWorklog: ToolCall = { name: 'delete_worklog', arguments: { tempoWorklogId: 42, confirm: true } };
 const getIssues: ToolCall = { name: 'get_issues', arguments: { query: 'PROJ-1' } };
@@ -39,7 +42,7 @@ function event(headers: Record<string, string>, tool: ToolCall = deleteWorklog):
 }
 
 async function invoke(headers: Record<string, string>, tool: ToolCall = deleteWorklog) {
-  return await handler(event(headers, tool), {} as Context, () => {}) as APIGatewayProxyStructuredResultV2;
+  return (await handler(event(headers, tool), {} as Context, () => {})) as APIGatewayProxyStructuredResultV2;
 }
 
 const credentials = {
@@ -94,14 +97,17 @@ describe('Lambda handler', () => {
     });
   });
 
-  it.each(Object.keys(credentials))('AC-3: rejects MCP requests without %s and makes no upstream call', async (header) => {
-    const fetcher = vi.fn();
-    vi.stubGlobal('fetch', fetcher);
-    const { [header as keyof typeof credentials]: _omitted, ...partial } = credentials;
+  it.each(Object.keys(credentials))(
+    'AC-3: rejects MCP requests without %s and makes no upstream call',
+    async (header) => {
+      const fetcher = vi.fn();
+      vi.stubGlobal('fetch', fetcher);
+      const { [header as keyof typeof credentials]: _omitted, ...partial } = credentials;
 
-    const response = await invoke(partial);
+      const response = await invoke(partial);
 
-    expect(response.statusCode).toBe(401);
-    expect(fetcher).not.toHaveBeenCalled();
-  });
+      expect(response.statusCode).toBe(401);
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
 });

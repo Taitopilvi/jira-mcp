@@ -35,7 +35,9 @@ export class JiraClient {
   async getUsers(query?: string, limit = 50): Promise<JiraUser[]> {
     const { baseUrl, email, apiToken } = this.config;
     if (!baseUrl || !email || !apiToken) {
-      throw new Error('Jira user lookup requires the JiraBaseUrl stack parameter and X-Jira-Email and X-Jira-Token headers');
+      throw new Error(
+        'Jira user lookup requires the JiraBaseUrl stack parameter and X-Jira-Email and X-Jira-Token headers',
+      );
     }
 
     const users: JiraUser[] = [];
@@ -55,7 +57,7 @@ export class JiraClient {
         throw new Error(`Jira API returned ${response.status}: ${detail}`);
       }
 
-      const page = await response.json() as JiraUser[];
+      const page = (await response.json()) as JiraUser[];
       users.push(...page);
       if (page.length < pageSize) break;
       startAt += page.length;
@@ -63,8 +65,13 @@ export class JiraClient {
 
     const needle = query?.trim().toLocaleLowerCase();
     return users
-      .filter((user) => !needle || [user.displayName, user.emailAddress, user.accountId]
-        .some((value) => value?.toLocaleLowerCase().includes(needle)))
+      .filter(
+        (user) =>
+          !needle ||
+          [user.displayName, user.emailAddress, user.accountId].some((value) =>
+            value?.toLocaleLowerCase().includes(needle),
+          ),
+      )
       .sort((a, b) => a.displayName.localeCompare(b.displayName))
       .slice(0, limit);
   }
@@ -85,7 +92,7 @@ export class JiraClient {
       throw new Error(`Jira API returned ${response.status}: ${detail}`);
     }
 
-    const payload = await response.json() as IssuePickerResponse;
+    const payload = (await response.json()) as IssuePickerResponse;
     const unique = new Map<string, JiraIssue>();
     for (const section of payload.sections ?? []) {
       for (const issue of section.issues ?? []) {
@@ -124,7 +131,7 @@ export class JiraClient {
         const detail = (await response.text()).slice(0, 1000);
         throw new Error(`Jira API returned ${response.status}: ${detail}`);
       }
-      const payload = await response.json() as { issues?: Array<{ id: string; key: string }> };
+      const payload = (await response.json()) as { issues?: Array<{ id: string; key: string }> };
       for (const issue of payload.issues ?? []) result.set(issue.id, issue.key);
     }
     return result;
@@ -153,14 +160,16 @@ export class JiraClient {
       const detail = (await response.text()).slice(0, 1000);
       throw new Error(`Jira API returned ${response.status}: ${detail}`);
     }
-    const payload = await response.json() as { issues?: Array<{ id: string; key: string }> };
+    const payload = (await response.json()) as { issues?: Array<{ id: string; key: string }> };
     return payload.issues ?? [];
   }
 
   private requireConfig(operation: string): Required<JiraConfig> {
     const { baseUrl, email, apiToken } = this.config;
     if (!baseUrl || !email || !apiToken) {
-      throw new Error(`${operation} requires the JiraBaseUrl stack parameter and X-Jira-Email and X-Jira-Token headers`);
+      throw new Error(
+        `${operation} requires the JiraBaseUrl stack parameter and X-Jira-Email and X-Jira-Token headers`,
+      );
     }
     return { baseUrl: baseUrl.replace(/\/$/, ''), email, apiToken };
   }

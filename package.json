@@ -1,13 +1,20 @@
 {
-  "name": "tempo-mcp",
+  "name": "jira-mcp",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "sam build",
+    "build": "npm run check && npm run bundle && npm test && npm run synth",
+    "bundle": "esbuild src/app.ts --bundle --format=cjs --platform=node --target=node22 --minify --sourcemap --outfile=dist/lambda/app.cjs",
+    "synth": "CDK_DISABLE_CLI_TELEMETRY=true cdk synth --quiet --no-notices --no-version-reporting",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --deny-warnings",
+    "depcruise": "depcruise src infra test --config .dependency-cruiser.cjs",
+    "verify": "npm run format:check && npm run lint && npm run check && npm run depcruise && npm test"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.0.0",
@@ -16,9 +23,16 @@
   "devDependencies": {
     "@types/aws-lambda": "^8.10.152",
     "@types/node": "^22.17.2",
-    "esbuild": "^0.25.9",
+    "aws-cdk": "^2.1149.0",
+    "aws-cdk-lib": "^2.278.0",
+    "constructs": "^10.8.1",
+    "dependency-cruiser": "^18.9.0",
+    "esbuild": "^0.28.2",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.2",
-    "vitest": "^3.2.4"
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=22"
