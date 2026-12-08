@@ -76,6 +76,13 @@ Earlier answers about the superseded `taitopilvi.apps` name are not evidence for
 
 Until both are confirmed, the release stays blocked. The custom domain is not replaced with the default execute-api URL.
 
+Recorded answers from the change review (CHG-2), given by the reviewer for the corrected `.app` name:
+
+- **Hosted zone:** `Z02981463O900APNVEBFN` is the active public hosted zone for `taitopilvi.app`.
+- **CAA:** CAA for `jira-mcp.taitopilvi.app` and its parent domains allows Amazon.
+
+These are statements from the DNS owner, not results of repository tests or `cdk synth`.
+
 Releases are managed by Software Factory as described in `factory/deploy.yaml`: after a merge, Factory runs `npm ci && npm run build`, ships `cdk.out/` and `node_modules/` as artifacts, runs `cdk deploy --app cdk.out` with approval prompts disabled, and smoke-tests `https://jira-mcp.taitopilvi.app/health`. If the smoke test does not pass within 300 seconds, Factory redeploys the previous build. Nobody deploys by hand.
 
 The previous SAM deployment (stack `tempo-mcp`, `https://tempo.mcp.bots.taitopilvi.net`) is not managed by this repository any more. It keeps running unchanged until it is decommissioned separately.

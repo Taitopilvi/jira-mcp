@@ -41,6 +41,9 @@ describe('README', () => {
     expect(readme).toContain('**CAA:**');
     expect(readme).toContain('`amazon.com`');
     expect(readme).toContain('release stays blocked');
+    expect(readme).toContain('Recorded answers from the change review (CHG-2)');
+    expect(readme).toContain('`Z02981463O900APNVEBFN` is the active public hosted zone for `taitopilvi.app`');
+    expect(readme).toContain('CAA for `jira-mcp.taitopilvi.app` and its parent domains allows Amazon');
     expect(readme).not.toMatch(/cdk deploy(?! --app cdk\.out)|aws route53|route 53 console/i);
   });
 });

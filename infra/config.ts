@@ -14,10 +14,11 @@ export const DEFAULT_LAMBDA_ASSET_PATH = 'dist/lambda';
 export const DOMAIN_NAME = 'jira-mcp.taitopilvi.app';
 
 /**
- * Existing Route 53 hosted zone for `taitopilvi.app` in account 729867313907, as confirmed by the
- * reviewer for the corrected `.app` domain. Referenced by explicit attributes so synthesis never
- * performs a lookup. CloudFormation/ACM creates the certificate's DNS validation record in this zone
- * during deployment; synthesis cannot prove the zone is public, delegated, or that CAA allows Amazon.
+ * Existing Route 53 hosted zone for `taitopilvi.app` in account 729867313907. The CHG-2 reviewer
+ * confirmed it is the active public hosted zone for the corrected `.app` domain. Referenced by
+ * explicit attributes so synthesis never performs a lookup. CloudFormation/ACM creates the
+ * certificate's DNS validation record in this zone during deployment; synthesis itself cannot prove
+ * the zone is public, delegated, or that CAA allows Amazon.
  */
 export const HOSTED_ZONE_ID = 'Z02981463O900APNVEBFN';
 export const HOSTED_ZONE_NAME = 'taitopilvi.app';
