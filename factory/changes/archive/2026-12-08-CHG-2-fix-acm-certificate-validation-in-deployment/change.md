@@ -2,7 +2,7 @@
 id: CHG-2
 title: Fix ACM certificate validation in deployment
 project: prj_3d7a81bd
-status: Implementing
+status: Archived
 revision: 34
 tier_floor: 1
 capabilities: []

@@ -20,21 +20,33 @@ The project SHALL provide a version-1 `factory/deploy.yaml` whose deploy step ca
 - **THEN** CDK deploys the synthesised application without fetching source or installing dependencies.
 
 ### Requirement: Production custom domain and HTTPS routing
-The CDK application SHALL provide a regional ACM TLS certificate, API Gateway custom domain, DNS validation, and Route 53 alias record for `jira-mcp.taitopilvi.apps`, using explicitly configured hosted-zone attributes rather than lookups. The HTTP API SHALL expose `ANY /mcp` and `GET /health`, preserve the existing CORS configuration, and provide the new MCP and health URLs as stack outputs.
+The CDK application SHALL provide a regional ACM TLS certificate, API Gateway custom domain, DNS validation, and Route 53 alias record for `jira-mcp.taitopilvi.app`, using explicitly configured attributes of the existing active public Route 53 hosted zone explicitly confirmed as authoritative for that hostname, never context lookups. The hosted-zone name is expected to be `taitopilvi.app`; the hosted-zone ID SHALL be the explicitly confirmed ID, with `Z02981463O900APNVEBFN` treated only as the current configured candidate and not as a confirmed zone for `.app`. Before production release, explicit confirmation SHALL establish the zone's correct ID and name, active public status, account, and parent nameserver delegation to that zone. The certificate's DNS validation records SHALL be created in that confirmed authoritative public hosted zone by CloudFormation/ACM during deployment. Documentation SHALL identify corrected-zone/delegation confirmation and CAA authorization for Amazon as separate external release prerequisites. Acceptable CAA state for `jira-mcp.taitopilvi.app` and its applicable parents is no applicable CAA records or authorization including `amazon.com`, with other Amazon-issued CA identifiers accepted only if verified. Synthesis SHALL NOT be treated as proof of live DNS, delegation, or CAA state. The HTTP API SHALL expose `ANY /mcp` and `GET /health`, preserve the existing CORS configuration, and provide the corrected MCP and health URLs as stack outputs.
 
-#### Scenario: MCP endpoint uses the new address
+#### Scenario: MCP endpoint uses the corrected address
 - **WHEN** the production deployment is complete
-- **THEN** MCP clients can connect to `https://jira-mcp.taitopilvi.apps/mcp` through the TLS custom domain.
+- **THEN** MCP clients can connect to `https://jira-mcp.taitopilvi.app/mcp` through the TLS custom domain.
 
-#### Scenario: DNS and certificate resources are synthesised
-- **WHEN** the CDK application is synthesised without AWS credentials
-- **THEN** the template contains the certificate, custom domain, validation/alias records, and required outputs using the supplied hosted-zone attributes, with no lookup context.
+#### Scenario: Release waits for corrected zone and delegation confirmation
+- **WHEN** the corrected zone ID/name, active public status, account, or parent nameserver delegation has not been explicitly confirmed for `taitopilvi.app`, or the configured zone is not confirmed as authoritative
+- **THEN** the change is not merged for a production release, the custom domain and smoke-test URL remain the corrected `.app` values, and no execute-api fallback is used.
+
+#### Scenario: Release waits for corrected CAA confirmation
+- **WHEN** the corrected zone and delegation are confirmed but CAA authorization for `jira-mcp.taitopilvi.app` and its applicable parents has not been explicitly confirmed, or an applicable CAA policy excludes Amazon
+- **THEN** the change is not merged for a production release and no execute-api fallback is used.
+
+#### Scenario: Certificate validation completes during the Factory release
+- **WHEN** Factory deploys after both the corrected authoritative zone/delegation and CAA authorization for Amazon have been explicitly confirmed and configured
+- **THEN** CloudFormation/ACM creates the DNS validation record in that confirmed zone, ACM issues the certificate for `jira-mcp.taitopilvi.app`, the custom domain becomes available, and the stack reaches `CREATE_COMPLETE` without rollback.
+
+#### Scenario: DNS and certificate resources are synthesised offline
+- **WHEN** the CDK application is synthesised without AWS credentials or account environment values after the confirmed hosted-zone attributes are configured
+- **THEN** the template contains the `.app` certificate with DNS validation targeting the confirmed hosted-zone ID, the custom domain, the alias record in that zone, and the required `.app` outputs, with no lookup context and no claim about live DNS, delegation, or CAA state.
 
 ### Requirement: Runtime configuration and public health
-The deployed Lambda SHALL preserve Node.js 22, arm64, the existing timeout/memory/source-map settings, and a non-secret `JIRA_BASE_URL` configuration. `GET /health` SHALL return HTTP 200 with JSON status `ok` without caller credentials. Factory’s production smoke command SHALL test `https://jira-mcp.taitopilvi.apps/health`.
+The deployed Lambda SHALL preserve Node.js 22, arm64, the existing timeout/memory/source-map settings, and a non-secret `JIRA_BASE_URL` configuration. `GET /health` SHALL return HTTP 200 with JSON status `ok` without caller credentials. Factory's production smoke command SHALL test `https://jira-mcp.taitopilvi.app/health`.
 
 #### Scenario: Public health check
-- **WHEN** an unauthenticated client sends `GET https://jira-mcp.taitopilvi.apps/health`
+- **WHEN** an unauthenticated client sends `GET https://jira-mcp.taitopilvi.app/health`
 - **THEN** the response is HTTP 200 and reports `{"status":"ok"}`.
 
 #### Scenario: No upstream credentials in configuration
