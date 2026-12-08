@@ -2,10 +2,23 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handler } from '../src/app.js';
 
-interface ToolCall { name: string; arguments: Record<string, unknown> }
+interface ToolCall {
+  name: string;
+  arguments: Record<string, unknown>;
+}
 
 const deleteWorklog: ToolCall = { name: 'delete_worklog', arguments: { tempoWorklogId: 42, confirm: true } };
 const getIssues: ToolCall = { name: 'get_issues', arguments: { query: 'PROJ-1' } };
+
+function healthEvent(): APIGatewayProxyEventV2 {
+  return {
+    rawPath: '/health',
+    rawQueryString: '',
+    headers: { host: 'example.test' },
+    isBase64Encoded: false,
+    requestContext: { http: { method: 'GET' }, domainName: 'example.test' },
+  } as unknown as APIGatewayProxyEventV2;
+}
 
 function event(headers: Record<string, string>, tool: ToolCall = deleteWorklog): APIGatewayProxyEventV2 {
   return {
@@ -29,7 +42,7 @@ function event(headers: Record<string, string>, tool: ToolCall = deleteWorklog):
 }
 
 async function invoke(headers: Record<string, string>, tool: ToolCall = deleteWorklog) {
-  return await handler(event(headers, tool), {} as Context, () => {}) as APIGatewayProxyStructuredResultV2;
+  return (await handler(event(headers, tool), {} as Context, () => {})) as APIGatewayProxyStructuredResultV2;
 }
 
 const credentials = {
@@ -48,7 +61,19 @@ describe('Lambda handler', () => {
     vi.unstubAllEnvs();
   });
 
-  it('forwards the caller Tempo token to Tempo', async () => {
+  it('AC-3: serves GET /health with 200 and {"status":"ok"} without credential headers', async () => {
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+
+    const response = (await handler(healthEvent(), {} as Context, () => {})) as APIGatewayProxyStructuredResultV2;
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers).toMatchObject({ 'content-type': 'application/json' });
+    expect(JSON.parse(response.body ?? '')).toEqual({ status: 'ok' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('AC-4: forwards the caller Tempo token to Tempo', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', fetcher);
 
@@ -58,7 +83,7 @@ describe('Lambda handler', () => {
     expect(fetcher.mock.calls[0]?.[1]?.headers).toMatchObject({ authorization: 'Bearer user-token' });
   });
 
-  it('forwards the caller Jira credentials to the configured Jira site', async () => {
+  it('AC-4: forwards the caller Jira credentials to the configured Jira site', async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json({ sections: [] }));
     vi.stubGlobal('fetch', fetcher);
     vi.stubEnv('JIRA_BASE_URL', 'https://example.atlassian.net');
@@ -72,14 +97,17 @@ describe('Lambda handler', () => {
     });
   });
 
-  it.each(Object.keys(credentials))('rejects requests without %s', async (header) => {
-    const fetcher = vi.fn();
-    vi.stubGlobal('fetch', fetcher);
-    const { [header as keyof typeof credentials]: _omitted, ...partial } = credentials;
+  it.each(Object.keys(credentials))(
+    'AC-3: rejects MCP requests without %s and makes no upstream call',
+    async (header) => {
+      const fetcher = vi.fn();
+      vi.stubGlobal('fetch', fetcher);
+      const { [header as keyof typeof credentials]: _omitted, ...partial } = credentials;
 
-    const response = await invoke(partial);
+      const response = await invoke(partial);
 
-    expect(response.statusCode).toBe(401);
-    expect(fetcher).not.toHaveBeenCalled();
-  });
+      expect(response.statusCode).toBe(401);
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
 });

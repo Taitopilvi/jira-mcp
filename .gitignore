@@ -1,6 +1,8 @@
 node_modules/
-.aws-sam/
 coverage/
 .env
 *.log
 tmp/
+dist/
+cdk.out/
+cdk.context.json

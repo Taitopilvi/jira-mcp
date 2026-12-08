@@ -44,9 +44,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event): Promise<APIGatew
 function toWebRequest(event: Parameters<APIGatewayProxyHandlerV2>[0]): Request {
   const host = event.headers['x-forwarded-host'] ?? event.headers.host ?? event.requestContext.domainName;
   const query = event.rawQueryString ? `?${event.rawQueryString}` : '';
-  const body = event.body
-    ? event.isBase64Encoded ? Buffer.from(event.body, 'base64') : event.body
-    : undefined;
+  const body = event.body ? (event.isBase64Encoded ? Buffer.from(event.body, 'base64') : event.body) : undefined;
   return new Request(`https://${host}${event.rawPath}${query}`, {
     method: event.requestContext.http.method,
     headers: event.headers as Record<string, string>,

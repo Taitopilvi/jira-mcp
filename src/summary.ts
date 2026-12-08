@@ -13,12 +13,7 @@ export interface WorklogSummary {
   groups: Array<{ key: string; seconds: number; hours: number; worklogCount: number }>;
 }
 
-export function summarize(
-  worklogs: TempoWorklog[],
-  from: string,
-  to: string,
-  groupBy: GroupBy,
-): WorklogSummary {
+export function summarize(worklogs: TempoWorklog[], from: string, to: string, groupBy: GroupBy): WorklogSummary {
   const groups = new Map<string, { seconds: number; worklogCount: number }>();
   let totalSeconds = 0;
   let billableSeconds = 0;
@@ -26,11 +21,12 @@ export function summarize(
   for (const worklog of worklogs) {
     totalSeconds += worklog.timeSpentSeconds;
     billableSeconds += worklog.billableSeconds ?? worklog.timeSpentSeconds;
-    const key = groupBy === 'day'
-      ? worklog.startDate
-      : groupBy === 'author'
-        ? worklog.author?.displayName ?? worklog.author?.accountId ?? 'unknown'
-        : worklog.issue?.key ?? String(worklog.issue?.id ?? 'unknown');
+    const key =
+      groupBy === 'day'
+        ? worklog.startDate
+        : groupBy === 'author'
+          ? (worklog.author?.displayName ?? worklog.author?.accountId ?? 'unknown')
+          : (worklog.issue?.key ?? String(worklog.issue?.id ?? 'unknown'));
     const group = groups.get(key) ?? { seconds: 0, worklogCount: 0 };
     group.seconds += worklog.timeSpentSeconds;
     group.worklogCount += 1;

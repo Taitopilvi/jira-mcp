@@ -2,13 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { TempoClient } from '../src/tempo-client.js';
 
 describe('TempoClient', () => {
-  it('creates a v4 worklog using issueId', async () => {
-    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      tempoWorklogId: 42,
-      issue: { id: 10042 },
-      timeSpentSeconds: 3600,
-      startDate: '2026-08-01',
-    }), { status: 200 }));
+  it('AC-4: creates a v4 worklog using issueId', async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          tempoWorklogId: 42,
+          issue: { id: 10042 },
+          timeSpentSeconds: 3600,
+          startDate: '2026-08-01',
+        }),
+        { status: 200 },
+      ),
+    );
     const client = new TempoClient('token', 'https://api.tempo.io/4', fetcher);
 
     await client.createWorklog({
@@ -23,7 +28,7 @@ describe('TempoClient', () => {
     expect(body).not.toHaveProperty('issueKey');
   });
 
-  it('gets and updates a worklog with the Tempo ID', async () => {
+  it('AC-4: gets and updates a worklog with the Tempo ID', async () => {
     const worklog = {
       tempoWorklogId: 42,
       issue: { id: 10042 },
@@ -31,21 +36,25 @@ describe('TempoClient', () => {
       timeSpentSeconds: 3600,
       startDate: '2026-09-04',
     };
-    const fetcher = vi.fn()
+    const fetcher = vi
+      .fn()
       .mockResolvedValueOnce(new Response(JSON.stringify(worklog), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ ...worklog, timeSpentSeconds: 7200 }), { status: 200 }));
     const client = new TempoClient('token', 'https://api.tempo.io/4', fetcher);
 
     await expect(client.getWorklog(42)).resolves.toMatchObject({ tempoWorklogId: 42 });
     await client.updateWorklog(42, {
-      issueId: '10042', authorAccountId: 'user-id', timeSpentSeconds: 7200, startDate: '2026-09-04',
+      issueId: '10042',
+      authorAccountId: 'user-id',
+      timeSpentSeconds: 7200,
+      startDate: '2026-09-04',
     });
 
     expect(fetcher.mock.calls[0]?.[0]).toBe('https://api.tempo.io/4/worklogs/42');
     expect(fetcher.mock.calls[1]?.[1]?.method).toBe('PUT');
   });
 
-  it('handles Tempo delete responses without a JSON body', async () => {
+  it('AC-4: handles Tempo delete responses without a JSON body', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     const client = new TempoClient('token', 'https://api.tempo.io/4', fetcher);
 
@@ -53,16 +62,27 @@ describe('TempoClient', () => {
     expect(fetcher.mock.calls[0]?.[1]?.method).toBe('DELETE');
   });
 
-  it('follows pagination links', async () => {
-    const fetcher = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({
-        results: [{ tempoWorklogId: 1, timeSpentSeconds: 3600, startDate: '2026-08-01' }],
-        metadata: { next: 'https://api.tempo.io/4/worklogs?offset=1000' },
-      }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({
-        results: [{ tempoWorklogId: 2, timeSpentSeconds: 1800, startDate: '2026-08-02' }],
-        metadata: {},
-      }), { status: 200 }));
+  it('AC-4: follows pagination links', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            results: [{ tempoWorklogId: 1, timeSpentSeconds: 3600, startDate: '2026-08-01' }],
+            metadata: { next: 'https://api.tempo.io/4/worklogs?offset=1000' },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            results: [{ tempoWorklogId: 2, timeSpentSeconds: 1800, startDate: '2026-08-02' }],
+            metadata: {},
+          }),
+          { status: 200 },
+        ),
+      );
 
     const client = new TempoClient('token', 'https://api.tempo.io/4', fetcher);
     const result = await client.listWorklogs({ from: '2026-08-01', to: '2026-08-02' });
@@ -72,14 +92,24 @@ describe('TempoClient', () => {
     expect(fetcher.mock.calls[0]?.[0]).toContain('limit=1000');
   });
 
-  it('uses the dedicated user endpoint and rejects unrelated authors', async () => {
-    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      results: [
-        { tempoWorklogId: 1, author: { accountId: 'wanted' }, timeSpentSeconds: 3600, startDate: '2026-08-01' },
-        { tempoWorklogId: 2, author: { accountId: 'someone-else' }, timeSpentSeconds: 3600, startDate: '2026-08-01' },
-      ],
-      metadata: {},
-    }), { status: 200 }));
+  it('AC-4: uses the dedicated user endpoint and rejects unrelated authors', async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          results: [
+            { tempoWorklogId: 1, author: { accountId: 'wanted' }, timeSpentSeconds: 3600, startDate: '2026-08-01' },
+            {
+              tempoWorklogId: 2,
+              author: { accountId: 'someone-else' },
+              timeSpentSeconds: 3600,
+              startDate: '2026-08-01',
+            },
+          ],
+          metadata: {},
+        }),
+        { status: 200 },
+      ),
+    );
     const client = new TempoClient('token', 'https://api.tempo.io/4', fetcher);
 
     const result = await client.listWorklogs({

@@ -12,40 +12,27 @@ A stateless, serverless MCP server for Tempo Timesheets. It runs on AWS Lambda b
 
 The endpoint supports current MCP Streamable HTTP plus the stateless 2025-era protocol. Responses are JSON-only, which is a good fit for API Gateway/Lambda; long-lived MCP subscriptions and server notifications are intentionally not supported.
 
-## Prerequisites
+## Endpoint
 
-- Node.js 22+
-- AWS SAM CLI
-- AWS credentials with permission to deploy CloudFormation, Lambda, API Gateway, and IAM
-- Each user's own Tempo Cloud API token with the required worklog scopes
-- Each user's own Atlassian API token for Jira lookups
+Production runs at `https://jira-mcp.taitopilvi.apps`:
 
-## Build, test, and deploy
+- MCP: `https://jira-mcp.taitopilvi.apps/mcp`
+- Health (no credentials needed): `https://jira-mcp.taitopilvi.apps/health`, which returns `{"status":"ok"}`
 
-```sh
-npm install
-npm run check
-npm test
-sam build
-sam deploy --guided
-```
-
-When prompted for `JiraBaseUrl`, provide your Jira Cloud site URL, for example `https://your-site.atlassian.net`. The server stores no Tempo or Jira credentials; each user sends their own with every request. The stack creates and DNS-validates an ACM certificate, API Gateway custom domain, and Route 53 record for `tempo.mcp.bots.taitopilvi.net`. SAM prints `McpEndpoint` after deployment.
-
-Configure your MCP client with that URL and send your personal credentials in these headers:
+Configure your MCP client with the MCP URL and send your personal credentials in these headers:
 
 - `X-Tempo-Token`: your Tempo API token.
 - `X-Jira-Email` and `X-Jira-Token`: your Atlassian account email and API token.
 
-Requests missing any of these headers are rejected with 401.
+Requests missing any of these headers are rejected with 401. The tools and the credential headers are the same as before the move to the new address.
 
-The server forwards your credentials to Tempo and Jira, so every call runs with your own permissions. The Jira site URL always comes from the `JiraBaseUrl` stack parameter. A basic client entry commonly looks like:
+The server forwards your credentials to Tempo and Jira, so every call runs with your own permissions. The Jira site URL is the non-secret `JIRA_BASE_URL` setting, `https://taitopilvi.atlassian.net`, configured in `infra/config.ts`. A basic client entry commonly looks like:
 
 ```json
 {
   "mcpServers": {
     "tempo": {
-      "url": "https://tempo.mcp.bots.taitopilvi.net/mcp",
+      "url": "https://jira-mcp.taitopilvi.apps/mcp",
       "headers": {
         "X-Tempo-Token": "YOUR_TEMPO_API_TOKEN",
         "X-Jira-Email": "you@example.com",
@@ -60,9 +47,27 @@ Exact client configuration syntax varies by MCP host.
 
 For a scoped Jira API token, user lookup needs the existing user-read scopes. Issue search and worklog issue-key enrichment need `read:issue-details:jira`, `read:field.default-value:jira`, `read:field.option:jira`, and `read:field:jira`. The Jira account must also be able to browse the projects whose issues should appear.
 
-## Local checks
+## Development
 
-`npm test` tests pagination and summary calculations without contacting Tempo.
+Requires Node.js 22+. No AWS credentials or SAM CLI are needed.
+
+```sh
+npm ci
+npm run verify   # format check, lint, type-check, dependency rules, tests
+npm run build    # type-check, bundle the Lambda with esbuild, test, and `cdk synth` to cdk.out/
+```
+
+Tests cover the MCP tools, credential handling, pagination and summary calculations without contacting Tempo or Jira, and synthesise the CDK stack offline.
+
+## Infrastructure and releases
+
+The infrastructure is an AWS CDK application in `infra/` (stack `jira-mcp`, account `729867313907`, region `eu-north-1`). It creates the Node.js 22 arm64 Lambda, the HTTP API (`ANY /mcp`, `GET /health`), a DNS-validated regional ACM certificate, the API Gateway custom domain, and a Route 53 alias record for `jira-mcp.taitopilvi.apps`. Every resource is tagged `factory:project=prj_3d7a81bd`.
+
+DNS uses the existing public hosted zone `taitopilvi.apps` (ID `Z02981463O900APNVEBFN`). Both values are set explicitly in `infra/config.ts`; the stack never looks the zone up, so it synthesises without AWS access. If the zone changes, update those values.
+
+Releases are managed by Software Factory as described in `factory/deploy.yaml`: after a merge, Factory runs `npm ci && npm run build`, ships `cdk.out/` and `node_modules/` as artifacts, runs `cdk deploy --app cdk.out` with approval prompts disabled, and smoke-tests `https://jira-mcp.taitopilvi.apps/health`. If the smoke test does not pass within 300 seconds, Factory redeploys the previous build. Nobody deploys by hand.
+
+The previous SAM deployment (stack `tempo-mcp`, `https://tempo.mcp.bots.taitopilvi.net`) is not managed by this repository any more. It keeps running unchanged until it is decommissioned separately.
 
 ## Security and operational notes
 
