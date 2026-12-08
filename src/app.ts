@@ -1,5 +1,4 @@
 import type { APIGatewayProxyHandlerV2, APIGatewayProxyResultV2 } from 'aws-lambda';
-import { getSecrets } from './config.js';
 import { createTempoMcpHandler } from './server.js';
 
 // API Gateway HTTP APIs deliver header names lowercased.
@@ -26,7 +25,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event): Promise<APIGatew
   }
 
   // The Jira site URL stays server-side so callers cannot redirect credentials elsewhere.
-  const { jiraBaseUrl } = await getSecrets();
+  const jiraBaseUrl = process.env.JIRA_BASE_URL;
   // Tokens can differ per request, so the handler is not cached across invocations.
   const mcpHandler = createTempoMcpHandler(tempoToken, fetch, {
     baseUrl: jiraBaseUrl,

@@ -3,9 +3,10 @@ Transform: AWS::Serverless-2016-10-31
 Description: Serverless MCP server for Tempo Timesheets
 
 Parameters:
-  TempoSecretArn:
+  JiraBaseUrl:
     Type: String
-    Description: ARN of a Secrets Manager JSON secret containing jiraBaseUrl
+    AllowedPattern: ^https://\S+$
+    Description: Jira Cloud site URL, for example https://your-site.atlassian.net
 
 Globals:
   Function:
@@ -15,7 +16,7 @@ Globals:
     MemorySize: 512
     Environment:
       Variables:
-        SECRET_ARN: !Ref TempoSecretArn
+        JIRA_BASE_URL: !Ref JiraBaseUrl
         NODE_OPTIONS: --enable-source-maps
 
 Resources:
@@ -46,9 +47,6 @@ Resources:
     Properties:
       CodeUri: .
       Handler: app.handler
-      Policies:
-        - AWSSecretsManagerGetSecretValuePolicy:
-            SecretArn: !Ref TempoSecretArn
       Events:
         Mcp:
           Type: HttpApi

@@ -1,11 +1,6 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from 'aws-lambda';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AppSecrets } from '../src/config.js';
-
-const secrets: AppSecrets = {};
-vi.mock('../src/config.js', () => ({ getSecrets: async () => secrets }));
-
-const { handler } = await import('../src/app.js');
+import { handler } from '../src/app.js';
 
 interface ToolCall { name: string; arguments: Record<string, unknown> }
 
@@ -50,7 +45,7 @@ function basic(email: string, token: string) {
 describe('Lambda handler', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-    for (const key of Object.keys(secrets)) delete secrets[key as keyof AppSecrets];
+    vi.unstubAllEnvs();
   });
 
   it('forwards the caller Tempo token to Tempo', async () => {
@@ -66,7 +61,7 @@ describe('Lambda handler', () => {
   it('forwards the caller Jira credentials to the configured Jira site', async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json({ sections: [] }));
     vi.stubGlobal('fetch', fetcher);
-    secrets.jiraBaseUrl = 'https://example.atlassian.net';
+    vi.stubEnv('JIRA_BASE_URL', 'https://example.atlassian.net');
 
     const response = await invoke(credentials, getIssues);
 

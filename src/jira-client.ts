@@ -35,7 +35,7 @@ export class JiraClient {
   async getUsers(query?: string, limit = 50): Promise<JiraUser[]> {
     const { baseUrl, email, apiToken } = this.config;
     if (!baseUrl || !email || !apiToken) {
-      throw new Error('Jira user lookup requires jiraBaseUrl in the configured secret and X-Jira-Email and X-Jira-Token headers');
+      throw new Error('Jira user lookup requires the JiraBaseUrl stack parameter and X-Jira-Email and X-Jira-Token headers');
     }
 
     const users: JiraUser[] = [];
@@ -160,7 +160,7 @@ export class JiraClient {
   private requireConfig(operation: string): Required<JiraConfig> {
     const { baseUrl, email, apiToken } = this.config;
     if (!baseUrl || !email || !apiToken) {
-      throw new Error(`${operation} requires jiraBaseUrl in the configured secret and X-Jira-Email and X-Jira-Token headers`);
+      throw new Error(`${operation} requires the JiraBaseUrl stack parameter and X-Jira-Email and X-Jira-Token headers`);
     }
     return { baseUrl: baseUrl.replace(/\/$/, ''), email, apiToken };
   }

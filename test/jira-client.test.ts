@@ -21,7 +21,7 @@ describe('JiraClient', () => {
   });
 
   it('explains missing Jira configuration', async () => {
-    await expect(new JiraClient({}).getUsers()).rejects.toThrow('jiraBaseUrl');
+    await expect(new JiraClient({}).getUsers()).rejects.toThrow('JiraBaseUrl');
   });
 
   it('searches and deduplicates issue picker results', async () => {

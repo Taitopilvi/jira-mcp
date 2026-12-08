@@ -16,27 +16,9 @@ The endpoint supports current MCP Streamable HTTP plus the stateless 2025-era pr
 
 - Node.js 22+
 - AWS SAM CLI
-- AWS credentials with permission to deploy CloudFormation, Lambda, API Gateway, IAM, and read the selected secret
+- AWS credentials with permission to deploy CloudFormation, Lambda, API Gateway, and IAM
 - Each user's own Tempo Cloud API token with the required worklog scopes
 - Each user's own Atlassian API token for Jira lookups
-
-## Configure the secret
-
-Create one AWS Secrets Manager JSON secret holding your Jira site URL. The server stores no Tempo or Jira credentials; each user sends their own with every request.
-
-```json
-{
-  "jiraBaseUrl": "https://your-site.atlassian.net"
-}
-```
-
-For example:
-
-```sh
-aws secretsmanager create-secret \
-  --name tempo-mcp \
-  --secret-string '{"jiraBaseUrl":"https://your-site.atlassian.net"}'
-```
 
 ## Build, test, and deploy
 
@@ -48,7 +30,7 @@ sam build
 sam deploy --guided
 ```
 
-When prompted for `TempoSecretArn`, provide the ARN of the secret above. The stack creates and DNS-validates an ACM certificate, API Gateway custom domain, and Route 53 record for `tempo.mcp.bots.taitopilvi.net`. SAM prints `McpEndpoint` after deployment.
+When prompted for `JiraBaseUrl`, provide your Jira Cloud site URL, for example `https://your-site.atlassian.net`. The server stores no Tempo or Jira credentials; each user sends their own with every request. The stack creates and DNS-validates an ACM certificate, API Gateway custom domain, and Route 53 record for `tempo.mcp.bots.taitopilvi.net`. SAM prints `McpEndpoint` after deployment.
 
 Configure your MCP client with that URL and send your personal credentials in these headers:
 
@@ -57,7 +39,7 @@ Configure your MCP client with that URL and send your personal credentials in th
 
 Requests missing any of these headers are rejected with 401.
 
-The server forwards your credentials to Tempo and Jira, so every call runs with your own permissions. The Jira site URL always comes from the secret. A basic client entry commonly looks like:
+The server forwards your credentials to Tempo and Jira, so every call runs with your own permissions. The Jira site URL always comes from the `JiraBaseUrl` stack parameter. A basic client entry commonly looks like:
 
 ```json
 {
@@ -80,7 +62,7 @@ For a scoped Jira API token, user lookup needs the existing user-read scopes. Is
 
 ## Local checks
 
-`npm test` tests pagination and summary calculations without contacting Tempo. `sam local start-api` also requires the configured secret to be reachable through your active AWS credentials.
+`npm test` tests pagination and summary calculations without contacting Tempo.
 
 ## Security and operational notes
 

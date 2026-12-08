@@ -8,7 +8,7 @@ region = "eu-north-1"
 profile = "bots"
 capabilities = "CAPABILITY_IAM"
 disable_rollback = true
-parameter_overrides = "TempoSecretArn=\"arn:aws:secretsmanager:eu-north-1:862350974571:secret:tempo-mcp-secrets-ZDGRCf\""
+parameter_overrides = "JiraBaseUrl=\"https://taitopilvi.atlassian.net\""
 image_repositories = []
 
 [default.global.parameters]
