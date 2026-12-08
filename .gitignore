@@ -1,5 +1,4 @@
 node_modules/
-.aws-sam/
 coverage/
 .env
 *.log
