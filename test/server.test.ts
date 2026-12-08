@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createTempoMcpHandler } from '../src/server.js';
 
 describe('MCP server', () => {
-  it('advertises both Tempo tools over stateless Streamable HTTP', async () => {
+  it('AC-4: advertises exactly the seven existing tools over stateless Streamable HTTP', async () => {
     const handler = createTempoMcpHandler('tempo-token', vi.fn() as unknown as typeof fetch);
     const response = await handler.fetch(new Request('https://example.test/mcp', {
       method: 'POST',
