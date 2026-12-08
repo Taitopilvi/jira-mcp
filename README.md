@@ -14,10 +14,10 @@ The endpoint supports current MCP Streamable HTTP plus the stateless 2025-era pr
 
 ## Endpoint
 
-Production runs at `https://jira-mcp.taitopilvi.apps`:
+Production runs at `https://jira-mcp.taitopilvi.app`:
 
-- MCP: `https://jira-mcp.taitopilvi.apps/mcp`
-- Health (no credentials needed): `https://jira-mcp.taitopilvi.apps/health`, which returns `{"status":"ok"}`
+- MCP: `https://jira-mcp.taitopilvi.app/mcp`
+- Health (no credentials needed): `https://jira-mcp.taitopilvi.app/health`, which returns `{"status":"ok"}`
 
 Configure your MCP client with the MCP URL and send your personal credentials in these headers:
 
@@ -32,7 +32,7 @@ The server forwards your credentials to Tempo and Jira, so every call runs with 
 {
   "mcpServers": {
     "tempo": {
-      "url": "https://jira-mcp.taitopilvi.apps/mcp",
+      "url": "https://jira-mcp.taitopilvi.app/mcp",
       "headers": {
         "X-Tempo-Token": "YOUR_TEMPO_API_TOKEN",
         "X-Jira-Email": "you@example.com",
@@ -61,11 +61,30 @@ Tests cover the MCP tools, credential handling, pagination and summary calculati
 
 ## Infrastructure and releases
 
-The infrastructure is an AWS CDK application in `infra/` (stack `jira-mcp`, account `729867313907`, region `eu-north-1`). It creates the Node.js 22 arm64 Lambda, the HTTP API (`ANY /mcp`, `GET /health`), a DNS-validated regional ACM certificate, the API Gateway custom domain, and a Route 53 alias record for `jira-mcp.taitopilvi.apps`. Every resource is tagged `factory:project=prj_3d7a81bd`.
+The infrastructure is an AWS CDK application in `infra/` (stack `jira-mcp`, account `729867313907`, region `eu-north-1`). It creates the Node.js 22 arm64 Lambda, the HTTP API (`ANY /mcp`, `GET /health`), a DNS-validated regional ACM certificate, the API Gateway custom domain, and a Route 53 alias record for `jira-mcp.taitopilvi.app`. Every resource is tagged `factory:project=prj_3d7a81bd`.
 
-DNS uses the existing public hosted zone `taitopilvi.apps` (ID `Z02981463O900APNVEBFN`). Both values are set explicitly in `infra/config.ts`; the stack never looks the zone up, so it synthesises without AWS access. If the zone changes, update those values.
+### DNS and certificate validation
 
-Releases are managed by Software Factory as described in `factory/deploy.yaml`: after a merge, Factory runs `npm ci && npm run build`, ships `cdk.out/` and `node_modules/` as artifacts, runs `cdk deploy --app cdk.out` with approval prompts disabled, and smoke-tests `https://jira-mcp.taitopilvi.apps/health`. If the smoke test does not pass within 300 seconds, Factory redeploys the previous build. Nobody deploys by hand.
+The configured hosted zone is `taitopilvi.app` with ID `Z02981463O900APNVEBFN` in account `729867313907`. Both values are set explicitly in `infra/config.ts`; the stack never looks the zone up, so it synthesises without AWS access. If the zone changes, update those values.
+
+The certificate uses CDK's `CertificateValidation.fromDns(zone)`: during deployment, CloudFormation/ACM creates the DNS validation record in that same zone, which also holds the alias record. No validation records are created by hand.
+
+Earlier answers about the superseded `taitopilvi.apps` name are not evidence for `taitopilvi.app`. The zone name, ID and account above were explicitly confirmed for `taitopilvi.app`. Tests and `cdk synth` only show that these configured values are used consistently. They do not prove live DNS, delegation or CAA state. A production release needs two separate external prerequisites to be explicitly confirmed by the DNS owner:
+
+1. **Hosted zone and delegation:** the zone is the active public hosted zone for `taitopilvi.app` in account `729867313907`, and the parent nameservers delegate to it.
+2. **CAA:** no CAA policy for `jira-mcp.taitopilvi.app` or its parents excludes Amazon. Either there are no applicable CAA records or they authorize `amazon.com`. Other Amazon-issued CA identifiers count only if verified.
+
+Until both are confirmed, the release stays blocked. The custom domain is not replaced with the default execute-api URL.
+
+Recorded answers from the change review (CHG-2), confirmed on 2026-12-08 for the corrected `.app` name:
+
+- **Hosted zone:** `Z02981463O900APNVEBFN` is the active public hosted zone for `taitopilvi.app` (`taitopilvi.app.`) in account `729867313907`, and the only `taitopilvi.app` zone in that account. Route 53 lists its nameservers as `ns-865.awsdns-44.net`, `ns-1931.awsdns-49.co.uk`, `ns-1245.awsdns-27.org` and `ns-374.awsdns-46.com`.
+- **Delegation:** public delegation to this zone is shown by ACM having issued a DNS-validated certificate for `device-budget.taitopilvi.app` (account `729867313907`, `eu-north-1`) through validation records in this zone.
+- **CAA:** the `taitopilvi.app` zone has no CAA records, so none apply to `jira-mcp.taitopilvi.app` or `taitopilvi.app`. The issued `device-budget.taitopilvi.app` certificate shows that the CAA policy that does apply (`.app`) allows Amazon. CAA for `jira-mcp.taitopilvi.app` and its parent domains allows Amazon.
+
+These answers come from checks against the AWS account and ACM, not from repository tests or `cdk synth`. The release itself is still the end-to-end check.
+
+Releases are managed by Software Factory as described in `factory/deploy.yaml`: after a merge, Factory runs `npm ci && npm run build`, ships `cdk.out/` and `node_modules/` as artifacts, runs `cdk deploy --app cdk.out` with approval prompts disabled, and smoke-tests `https://jira-mcp.taitopilvi.app/health`. If the smoke test does not pass within 300 seconds, Factory redeploys the previous build. Nobody deploys by hand.
 
 The previous SAM deployment (stack `tempo-mcp`, `https://tempo.mcp.bots.taitopilvi.net`) is not managed by this repository any more. It keeps running unchanged until it is decommissioned separately.
 

@@ -7,6 +7,6 @@ build:
 environments:
   - name: production
     deploy: npx --no-install cdk deploy --app cdk.out --all --require-approval never --no-notices
-    smoke: curl -fsS -o /dev/null https://jira-mcp.taitopilvi.apps/health
+    smoke: curl -fsS -o /dev/null https://jira-mcp.taitopilvi.app/health
     smoke_timeout_seconds: 300
     requires_approval: false

@@ -58,7 +58,7 @@ afterAll(() => {
 });
 
 describe('offline CDK synthesis', () => {
-  it('AC-1: produces a cloud assembly with the template and bundled Lambda asset, without AWS lookups', () => {
+  it('AC-3: produces a cloud assembly with the template and bundled Lambda asset, without AWS lookups', () => {
     const manifest = JSON.parse(readFileSync(join(outDir, 'manifest.json'), 'utf8')) as {
       missing?: unknown[];
       artifacts: Record<string, { type: string; environment?: string; properties?: { templateFile?: string } }>;
@@ -75,7 +75,28 @@ describe('offline CDK synthesis', () => {
     expect(existsSync(join(root, 'cdk.context.json'))).toBe(false);
   });
 
-  it('AC-1: the artifact set (cdk.out/ and node_modules/) is enough to run the CDK CLI in an empty directory', () => {
+  it('AC-2: the offline template uses the .app certificate, confirmed zone ID and .app outputs', () => {
+    const template = JSON.parse(readFileSync(join(outDir, 'jira-mcp.template.json'), 'utf8')) as {
+      Resources: Record<string, { Type: string; Properties: Record<string, unknown> }>;
+      Outputs: Record<string, { Value: unknown }>;
+    };
+    const byType = (type: string) => Object.values(template.Resources).filter((r) => r.Type === type);
+    const [certificate] = byType('AWS::CertificateManager::Certificate');
+    expect(certificate?.Properties).toMatchObject({
+      DomainName: 'jira-mcp.taitopilvi.app',
+      ValidationMethod: 'DNS',
+      DomainValidationOptions: [{ DomainName: 'jira-mcp.taitopilvi.app', HostedZoneId: 'Z02981463O900APNVEBFN' }],
+    });
+    expect(byType('AWS::ApiGatewayV2::DomainName')[0]?.Properties.DomainName).toBe('jira-mcp.taitopilvi.app');
+    expect(byType('AWS::Route53::RecordSet')[0]?.Properties).toMatchObject({
+      Name: 'jira-mcp.taitopilvi.app.',
+      HostedZoneId: 'Z02981463O900APNVEBFN',
+    });
+    expect(template.Outputs['McpEndpoint']?.Value).toBe('https://jira-mcp.taitopilvi.app/mcp');
+    expect(template.Outputs['HealthEndpoint']?.Value).toBe('https://jira-mcp.taitopilvi.app/health');
+  });
+
+  it('AC-3: the artifact set (cdk.out/ and node_modules/) is enough to run the CDK CLI in an empty directory', () => {
     // Mirrors the Factory deploy step: only the artifacts, no checkout, no install.
     const staging = join(workDir, 'deploy');
     mkdirSync(staging);

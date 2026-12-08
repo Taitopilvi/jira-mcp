@@ -36,13 +36,14 @@ describe('factory/deploy.yaml', () => {
     expect(deploy).toMatch(/^npx --no-install cdk deploy /);
     expect(deploy).toContain('--app cdk.out');
     expect(deploy).toContain('--require-approval never');
-    expect(value('smoke')).toBe('curl -fsS -o /dev/null https://jira-mcp.taitopilvi.apps/health');
+    expect(value('smoke')).toBe('curl -fsS -o /dev/null https://jira-mcp.taitopilvi.app/health');
     expect(value('smoke_timeout_seconds')).toBe('300');
     expect(value('requires_approval')).toBe('false');
   });
 
-  it('AC-8: smoke-tests the same public address that the stack outputs for /health', () => {
-    expect(value('smoke')).toContain('https://jira-mcp.taitopilvi.apps/health');
+  it('AC-6: smoke-tests the same corrected public address that the stack outputs for /health', () => {
+    expect(value('smoke')).toContain('https://jira-mcp.taitopilvi.app/health');
     expect(deployYaml).not.toMatch(/rollback|AKIA|secret|token/i);
+    expect(deployYaml).not.toMatch(/execute-api|taitopilvi\.apps/);
   });
 });
