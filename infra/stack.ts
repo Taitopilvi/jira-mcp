@@ -13,11 +13,11 @@ export interface JiraMcpStackProps extends StackProps {
   readonly jiraBaseUrl: string;
   /** Directory containing the bundled handler `app.cjs`. */
   readonly lambdaAssetPath: string;
-  /** Public hostname of the custom domain, e.g. `jira-mcp.taitopilvi.apps`. */
+  /** Public hostname of the custom domain, e.g. `jira-mcp.taitopilvi.app`. */
   readonly domainName: string;
   /** ID of the existing Route 53 public hosted zone that contains `domainName`. */
   readonly hostedZoneId: string;
-  /** Name of that hosted zone, e.g. `taitopilvi.apps`. */
+  /** Name of that hosted zone, e.g. `taitopilvi.app`. */
   readonly hostedZoneName: string;
 }
 
@@ -43,6 +43,7 @@ export class JiraMcpStack extends Stack {
       zoneName: props.hostedZoneName,
     });
 
+    // CloudFormation/ACM writes the DNS validation record into this same zone during deployment.
     const certificate = new Certificate(this, 'Certificate', {
       domainName: props.domainName,
       validation: CertificateValidation.fromDns(zone),
@@ -97,6 +98,7 @@ export class JiraMcpStack extends Stack {
     const aliasTarget = RecordTarget.fromAlias(
       new ApiGatewayv2DomainProperties(domain.regionalDomainName, domain.regionalHostedZoneId),
     );
+    // The alias lives in the same zone that ACM validates against.
     new ARecord(this, 'AliasRecord', { zone, recordName: props.domainName, target: aliasTarget });
 
     new CfnOutput(this, 'McpEndpoint', {

@@ -85,16 +85,16 @@ describe('JiraMcpStack', () => {
     expect(json).not.toMatch(/@taitopilvi|Bearer |Basic |ATATT|apiToken|password/i);
   });
 
-  it('AC-5: serves jira-mcp.taitopilvi.apps through a DNS-validated ACM certificate and API Gateway custom domain', () => {
+  it('AC-5: serves jira-mcp.taitopilvi.app through a DNS-validated ACM certificate and API Gateway custom domain', () => {
     template.resourceCountIs('AWS::CertificateManager::Certificate', 1);
     template.hasResourceProperties('AWS::CertificateManager::Certificate', {
-      DomainName: 'jira-mcp.taitopilvi.apps',
+      DomainName: 'jira-mcp.taitopilvi.app',
       ValidationMethod: 'DNS',
-      DomainValidationOptions: [{ DomainName: 'jira-mcp.taitopilvi.apps', HostedZoneId: 'Z02981463O900APNVEBFN' }],
+      DomainValidationOptions: [{ DomainName: 'jira-mcp.taitopilvi.app', HostedZoneId: 'Z02981463O900APNVEBFN' }],
     });
     template.resourceCountIs('AWS::ApiGatewayV2::DomainName', 1);
     template.hasResourceProperties('AWS::ApiGatewayV2::DomainName', {
-      DomainName: 'jira-mcp.taitopilvi.apps',
+      DomainName: 'jira-mcp.taitopilvi.app',
       DomainNameConfigurations: [{ EndpointType: 'REGIONAL', CertificateArn: Match.anyValue() }],
     });
     template.resourceCountIs('AWS::ApiGatewayV2::ApiMapping', 1);
@@ -107,7 +107,7 @@ describe('JiraMcpStack', () => {
   it('AC-5: creates the Route 53 alias record in the explicitly configured hosted zone', () => {
     template.resourceCountIs('AWS::Route53::RecordSet', 1);
     template.hasResourceProperties('AWS::Route53::RecordSet', {
-      Name: 'jira-mcp.taitopilvi.apps.',
+      Name: 'jira-mcp.taitopilvi.app.',
       Type: 'A',
       HostedZoneId: 'Z02981463O900APNVEBFN',
       AliasTarget: {
@@ -119,8 +119,8 @@ describe('JiraMcpStack', () => {
   });
 
   it('AC-5: outputs the public MCP and health URLs', () => {
-    template.hasOutput('McpEndpoint', { Value: 'https://jira-mcp.taitopilvi.apps/mcp' });
-    template.hasOutput('HealthEndpoint', { Value: 'https://jira-mcp.taitopilvi.apps/health' });
+    template.hasOutput('McpEndpoint', { Value: 'https://jira-mcp.taitopilvi.app/mcp' });
+    template.hasOutput('HealthEndpoint', { Value: 'https://jira-mcp.taitopilvi.app/health' });
   });
 
   it('AC-5: synthesises without lookups or lookup context', () => {
