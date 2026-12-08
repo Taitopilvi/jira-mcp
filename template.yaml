@@ -1,0 +1,73 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Serverless MCP server for Tempo Timesheets
+
+Parameters:
+  TempoSecretArn:
+    Type: String
+    Description: ARN of a Secrets Manager JSON secret containing jiraBaseUrl
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures: [arm64]
+    Timeout: 30
+    MemorySize: 512
+    Environment:
+      Variables:
+        SECRET_ARN: !Ref TempoSecretArn
+        NODE_OPTIONS: --enable-source-maps
+
+Resources:
+  GenerateCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: tempo.mcp.bots.taitopilvi.net
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: tempo.mcp.bots.taitopilvi.net
+          HostedZoneId: Z0015834FJZWWTH3CBLQ
+
+  TempoMcpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Domain:
+        DomainName: tempo.mcp.bots.taitopilvi.net
+        CertificateArn: !Ref GenerateCertificate
+        Route53:
+          HostedZoneId: Z0015834FJZWWTH3CBLQ
+      CorsConfiguration:
+        AllowHeaders: [content-type, mcp-protocol-version, mcp-session-id, x-tempo-token, x-jira-email, x-jira-token]
+        AllowMethods: [POST, GET, DELETE, OPTIONS]
+        AllowOrigins: ['*']
+
+  TempoMcpFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: app.handler
+      Policies:
+        - AWSSecretsManagerGetSecretValuePolicy:
+            SecretArn: !Ref TempoSecretArn
+      Events:
+        Mcp:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref TempoMcpApi
+            Path: /mcp
+            Method: ANY
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref TempoMcpApi
+            Path: /health
+            Method: GET
+    Metadata:
+      BuildMethod: makefile
+
+Outputs:
+  McpEndpoint:
+    Description: MCP Streamable HTTP endpoint
+    Value: https://tempo.mcp.bots.taitopilvi.net/mcp
+  HealthEndpoint:
+    Value: https://tempo.mcp.bots.taitopilvi.net/health

@@ -1,0 +1,15 @@
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "tempo-mcp"
+resolve_s3 = true
+s3_prefix = "tempo-mcp"
+region = "eu-north-1"
+profile = "bots"
+capabilities = "CAPABILITY_IAM"
+disable_rollback = true
+parameter_overrides = "TempoSecretArn=\"arn:aws:secretsmanager:eu-north-1:862350974571:secret:tempo-mcp-secrets-ZDGRCf\""
+image_repositories = []
+
+[default.global.parameters]
+region = "eu-north-1"
