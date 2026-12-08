@@ -136,7 +136,7 @@ The HTTP API SHALL route `ANY /mcp`, `GET /health`, `GET /.well-known/oauth-prot
 ## Plan
 - [x] 1. Add `src/oauth-store.ts` (DynamoDB store with TTL, versioned writes, atomic take), `src/upstream-oauth.ts` (Atlassian and Tempo authorize, code exchange, refresh, site check) and `src/oauth-server.ts` (discovery, registration, consent, callbacks, token endpoint, verifier, upstream session refresh) with the AWS SDK dependencies, plus `test/oauth-fixtures.ts` and `test/oauth-server.test.ts`. (AC-1, AC-2, AC-3, AC-4, AC-5)
 - [x] 2. Route `src/app.ts` through the OAuth server and bearer gate, map API Gateway cookies, load app credentials lazily from Secrets Manager, switch `src/jira-client.ts` to bearer tokens and remove the header credentials; rewrite `test/app.test.ts` and update `test/jira-client.test.ts`. (AC-1, AC-5)
-- [ ] 3. Add the table, imported secret, grants, environment, routes, CORS and callback output to `infra/stack.ts`, `infra/config.ts` and `infra/build-app.ts`, and update `test/stack.test.ts`. (AC-6)
+- [x] 3. Add the table, imported secret, grants, environment, routes, CORS and callback output to `infra/stack.ts`, `infra/config.ts` and `infra/build-app.ts`, and update `test/stack.test.ts`. (AC-6)
 - [ ] 4. Update `README.md`, `test/docs.test.ts` and `test/release-gates.test.ts` for URL-only client setup, the sign-in flow, the OAuth app registrations and the secret. (AC-7, AC-8)
 - [ ] 5. Run `npm run verify` and `npm ci && npm run build` without AWS credentials, and check that offline synthesis and the artifact-only deployment still work. The AC-8 prerequisites and the AC-9 sign-in check happen before and after the merge (Rollout), not in implementation. (AC-6, AC-8, AC-9)
 

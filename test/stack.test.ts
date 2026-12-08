@@ -40,25 +40,24 @@ describe('JiraMcpStack', () => {
       Environment: {
         Variables: {
           JIRA_BASE_URL: 'https://taitopilvi.atlassian.net',
+          PUBLIC_BASE_URL: 'https://jira-mcp.taitopilvi.app',
+          OAUTH_TABLE_NAME: Match.anyValue(),
+          OAUTH_SECRET_ID: 'jira-mcp/oauth',
+          TEMPO_AUTHORIZE_URL: 'https://taitopilvi.atlassian.net/plugins/servlet/ac/io.tempo.jira/oauth-authorize/',
+          TEMPO_TOKEN_URL: 'https://api.tempo.io/oauth/token/',
           NODE_OPTIONS: '--enable-source-maps',
         },
       },
     });
   });
 
-  it('AC-4: exposes ANY /mcp and GET /health on an HTTP API with the existing CORS configuration', () => {
+  it('CHG-4 AC-6: exposes /mcp, /health and the OAuth endpoints with bearer-token CORS', () => {
     template.resourceCountIs('AWS::ApiGatewayV2::Api', 1);
     template.hasResourceProperties('AWS::ApiGatewayV2::Api', {
       ProtocolType: 'HTTP',
       CorsConfiguration: {
-        AllowHeaders: [
-          'content-type',
-          'mcp-protocol-version',
-          'mcp-session-id',
-          'x-tempo-token',
-          'x-jira-email',
-          'x-jira-token',
-        ],
+        AllowHeaders: ['authorization', 'content-type', 'mcp-protocol-version', 'mcp-session-id'],
+        ExposeHeaders: ['www-authenticate'],
         AllowMethods: ['POST', 'GET', 'DELETE', 'OPTIONS'],
         AllowOrigins: ['*'],
       },
@@ -66,24 +65,67 @@ describe('JiraMcpStack', () => {
     const routeKeys = Object.values(template.findResources('AWS::ApiGatewayV2::Route'))
       .map((route) => (route as Resource).Properties?.RouteKey)
       .toSorted();
-    expect(routeKeys).toEqual(['ANY /mcp', 'GET /health']);
+    expect(routeKeys).toEqual([
+      'ANY /mcp',
+      'GET /.well-known/oauth-authorization-server',
+      'GET /.well-known/oauth-protected-resource',
+      'GET /.well-known/oauth-protected-resource/mcp',
+      'GET /authorize',
+      'GET /health',
+      'GET /oauth/callback/atlassian',
+      'GET /oauth/callback/tempo',
+      'POST /authorize',
+      'POST /register',
+      'POST /token',
+    ]);
     template.hasResourceProperties('AWS::ApiGatewayV2::Integration', {
       IntegrationType: 'AWS_PROXY',
       PayloadFormatVersion: '2.0',
     });
   });
 
-  it('AC-4: contains no caller credentials or secrets; the only Jira setting is the base URL', () => {
+  it('CHG-4 AC-6: contains no secret values; OAuth app credentials come from an imported secret', () => {
     const fn = Object.values(template.findResources('AWS::Lambda::Function'))[0] as Resource;
     const environment = fn.Properties?.Environment as { Variables: Record<string, string> } | undefined;
     const variables = environment?.Variables ?? {};
-    expect(Object.keys(variables).toSorted()).toEqual(['JIRA_BASE_URL', 'NODE_OPTIONS']);
+    expect(Object.keys(variables).toSorted()).toEqual([
+      'JIRA_BASE_URL',
+      'NODE_OPTIONS',
+      'OAUTH_SECRET_ID',
+      'OAUTH_TABLE_NAME',
+      'PUBLIC_BASE_URL',
+      'TEMPO_AUTHORIZE_URL',
+      'TEMPO_TOKEN_URL',
+    ]);
     expect(Object.values(template.findResources('AWS::SecretsManager::Secret'))).toHaveLength(0);
     expect(Object.values(template.findResources('AWS::SSM::Parameter'))).toHaveLength(0);
     expect(template.toJSON().Parameters ?? {}).not.toHaveProperty('JiraBaseUrl');
-    // The credential header names appear only in the CORS allow-list, never with values.
     const json = JSON.stringify(template.toJSON());
-    expect(json).not.toMatch(/@taitopilvi|Bearer |Basic |ATATT|apiToken|password/i);
+    expect(json).not.toMatch(/@taitopilvi|Bearer |Basic |ATATT|apiToken|password|clientSecret/i);
+    expect(json).not.toMatch(/x-tempo-token|x-jira-email|x-jira-token/i);
+  });
+
+  it('CHG-4 AC-6: stores OAuth state in an encrypted on-demand DynamoDB table whose items expire', () => {
+    template.resourceCountIs('AWS::DynamoDB::Table', 1);
+    template.hasResourceProperties('AWS::DynamoDB::Table', {
+      KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }],
+      BillingMode: 'PAY_PER_REQUEST',
+      TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },
+      SSESpecification: { SSEEnabled: true },
+    });
+  });
+
+  it('CHG-4 AC-6: lets the function read the OAuth app secret and use the table, nothing broader', () => {
+    const statements = Object.values(template.findResources('AWS::IAM::Policy')).flatMap(
+      (policy) =>
+        (policy as { Properties: { PolicyDocument: { Statement: Array<Record<string, unknown>> } } }).Properties
+          .PolicyDocument.Statement,
+    );
+    const actions = statements.flatMap((statement) => [statement.Action].flat());
+    expect(actions).toEqual(expect.arrayContaining(['secretsmanager:GetSecretValue', 'dynamodb:PutItem']));
+    expect(actions).not.toContain('secretsmanager:*');
+    expect(actions).not.toContain('dynamodb:*');
+    expect(JSON.stringify(statements)).toContain(':secret:jira-mcp/oauth-??????');
   });
 
   it('AC-2, AC-4: serves jira-mcp.taitopilvi.app through an ACM certificate DNS-validated in the confirmed zone and an API Gateway custom domain', () => {
@@ -130,9 +172,13 @@ describe('JiraMcpStack', () => {
     expect(stackSource).not.toMatch(/fromLookup\(/);
   });
 
-  it('AC-2, AC-4: outputs the corrected .app MCP and health URLs', () => {
+  it('AC-2, AC-4: outputs the corrected .app MCP, health and OAuth callback URLs', () => {
     template.hasOutput('McpEndpoint', { Value: 'https://jira-mcp.taitopilvi.app/mcp' });
     template.hasOutput('HealthEndpoint', { Value: 'https://jira-mcp.taitopilvi.app/health' });
+    template.hasOutput('OAuthCallbackUrls', {
+      Value:
+        'https://jira-mcp.taitopilvi.app/oauth/callback/atlassian https://jira-mcp.taitopilvi.app/oauth/callback/tempo',
+    });
   });
 
   it('AC-2: synthesises without lookups or lookup context', () => {
@@ -157,6 +203,7 @@ describe('JiraMcpStack', () => {
       'AWS::ApiGatewayV2::Stage',
       'AWS::ApiGatewayV2::DomainName',
       'AWS::CertificateManager::Certificate',
+      'AWS::DynamoDB::Table',
     ]);
     const all = Object.entries(resources());
     for (const type of tagged) {

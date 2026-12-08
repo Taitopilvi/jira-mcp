@@ -4,8 +4,19 @@ export const PROJECT_TAG_VALUE = 'prj_3d7a81bd';
 
 export const STACK_NAME = 'jira-mcp';
 
-/** Jira Cloud site the server talks to; callers supply only their own email and API token. */
+/** The only Jira Cloud site users can authorize; the server calls it through the Atlassian API gateway. */
 export const JIRA_BASE_URL = 'https://taitopilvi.atlassian.net';
+
+/**
+ * Name of the existing Secrets Manager secret holding the Atlassian and Tempo OAuth app credentials,
+ * created outside the stack: `{"atlassianClientId","atlassianClientSecret","tempoClientId","tempoClientSecret"}`.
+ * Only its name is configured here; the values never enter the repository or the template.
+ */
+export const OAUTH_SECRET_NAME = 'jira-mcp/oauth';
+
+/** Tempo's OAuth authorize page (served inside the Jira site) and token endpoint. */
+export const TEMPO_AUTHORIZE_URL = `${JIRA_BASE_URL}/plugins/servlet/ac/io.tempo.jira/oauth-authorize/`;
+export const TEMPO_TOKEN_URL = 'https://api.tempo.io/oauth/token/';
 
 /** Directory holding the esbuild bundle produced by `npm run bundle`. */
 export const DEFAULT_LAMBDA_ASSET_PATH = 'dist/lambda';
