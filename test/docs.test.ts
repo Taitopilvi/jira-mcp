@@ -86,4 +86,13 @@ describe('README', () => {
     expect(readme).toContain('show the Jira project key and name next to the ID of `PROJECT` plan items');
     expect(readme).toContain('`projectIdOrKey`');
   });
+
+  it('AC-6: documents the worklog instructions sent on connect and how to override them', () => {
+    expect(readme).toContain('### Worklog instructions');
+    expect(readme).toContain('`instructions` field of the MCP `initialize` response');
+    expect(readme).toContain('`DEFAULT_WORKLOG_INSTRUCTIONS` in `src/server.ts`');
+    expect(readme).toContain('`WORKLOG_INSTRUCTIONS` environment variable');
+    expect(readme).toContain('real line breaks or `\\n`');
+    expect(readme).toContain('`WORKLOG_INSTRUCTIONS` in `infra/config.ts`');
+  });
 });

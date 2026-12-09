@@ -33,3 +33,10 @@ export const DOMAIN_NAME = 'jira-mcp.taitopilvi.app';
  */
 export const HOSTED_ZONE_ID = 'Z02981463O900APNVEBFN';
 export const HOSTED_ZONE_NAME = 'taitopilvi.app';
+
+/**
+ * Optional, non-secret override of the MCP server's worklog instructions (`DEFAULT_WORKLOG_INSTRUCTIONS` in
+ * `src/server.ts`), set as the Lambda's `WORKLOG_INSTRUCTIONS` variable. `undefined` sets no variable and keeps the
+ * built-in default. Newlines may be real line breaks or `\n`. All Lambda environment variables share a 4 KB limit.
+ */
+export const WORKLOG_INSTRUCTIONS: string | undefined = undefined;
