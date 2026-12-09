@@ -22,6 +22,10 @@ The plan tools need Tempo Planner access: the Tempo OAuth app (see [OAuth apps a
 
 The endpoint supports current MCP Streamable HTTP plus the stateless 2025-era protocol. Responses are JSON-only, which is a good fit for API Gateway/Lambda; long-lived MCP subscriptions and server notifications are intentionally not supported.
 
+### Worklog instructions
+
+On connect, the server sends Taitopilvi's worklog instructions to the client in the `instructions` field of the MCP `initialize` response: which Jira issue each internal, non-billable work category (meetings, internal IT, holidays, recruitment, sales and so on) is logged to. The instructions are guidance only; they do not restrict the tools. The built-in Finnish default is `DEFAULT_WORKLOG_INSTRUCTIONS` in `src/server.ts`. To override it, set the `WORKLOG_INSTRUCTIONS` environment variable (UTF-8; newlines as real line breaks or `\n`); an unset, empty or whitespace-only value keeps the default. In production, set it through `WORKLOG_INSTRUCTIONS` in `infra/config.ts` and release, as a manual edit in the Lambda console is overwritten by the next deploy.
+
 ## Endpoint
 
 Production runs at `https://jira-mcp.taitopilvi.app`:
