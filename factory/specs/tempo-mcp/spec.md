@@ -81,7 +81,7 @@ The system SHALL act as an OAuth 2.1 authorization server for MCP clients. It SH
 - **THEN** the user's grant is deleted and the next MCP request returns 401 so the client signs in again.
 
 ### Requirement: Tempo plan retrieval
-The system SHALL provide a read-only `get_plans` tool that lists Tempo plans with an optional `from`/`to` date range (YYYY-MM-DD) and an optional `assigneeAccountId` filter, reads all Tempo result pages, and returns the plans with Jira issue keys added to issue plan items where available.
+The system SHALL provide a read-only `get_plans` tool that lists Tempo plans with an optional `from`/`to` date range (YYYY-MM-DD) and an optional `assigneeAccountId` filter, reads all Tempo result pages, and returns the plans with Jira issue keys added to issue plan items where available. The plans returned by `get_plans`, `create_plan` and `update_plan` SHALL have the Jira project `key` and `name` added to `PROJECT` plan items, looking up each distinct project id at most once per call. When a project lookup fails, the system SHALL still return the plan with its project id and without the project key and name.
 
 #### Scenario: Plans without a date range
 - **WHEN** a caller invokes `get_plans` with no arguments
@@ -90,6 +90,18 @@ The system SHALL provide a read-only `get_plans` tool that lists Tempo plans wit
 #### Scenario: Filtered plans
 - **WHEN** a caller invokes `get_plans` with `from`, `to` and `assigneeAccountId`
 - **THEN** the filters are passed to Tempo and only the matching plans are returned, with issue plan items enriched with their Jira keys
+
+#### Scenario: Project plans show the project
+- **WHEN** `get_plans` returns several plans whose plan items are of type `PROJECT`, two of them for the same project id
+- **THEN** each such plan item has the project's `key` and `name` next to its `id`, and Jira is asked for that project only once
+
+#### Scenario: Created or updated project plan
+- **WHEN** `create_plan` or `update_plan` returns a plan whose plan item is of type `PROJECT`
+- **THEN** the returned plan item has the project's `key` and `name`
+
+#### Scenario: Project lookup fails
+- **WHEN** Jira answers 404 or another error for the project of a `PROJECT` plan item
+- **THEN** the plan is still returned with its plan item id and without `key` and `name`, and the tool result is not an error
 
 ### Requirement: Tempo plan management
 The system SHALL provide `create_plan`, `update_plan` and `delete_plan`. A plan SHALL be targeted either by a Jira issue key, which is resolved to the Jira issue id with plan item type `ISSUE`, or by an explicit Tempo plan item id plus plan item type, and the system SHALL reject requests that supply both or neither (for creation) or only half of the explicit pair. Creation SHALL require `assigneeAccountId`, `startDate`, `endDate` and `secondsPerDay`, and accept optional `includeNonWorkingDays` and `description`. Update SHALL preserve existing values for fields not supplied by the caller. Deletion SHALL require `confirm: true`. Tempo and Jira errors SHALL be returned as MCP tool errors.
@@ -117,3 +129,26 @@ The system SHALL provide `create_plan`, `update_plan` and `delete_plan`. A plan 
 #### Scenario: Tempo error
 - **WHEN** Tempo responds with an error to a plan request
 - **THEN** the tool returns a result with `isError: true` and the error message
+
+### Requirement: Jira project lookup
+The system SHALL provide read-only `get_project` and `get_projects` tools that call Jira with the signed-in user's Atlassian access. `get_project` SHALL accept one `projectIdOrKey` (a numeric Jira project id or a project key) and return that project's `id`, `key`, `name`, `projectTypeKey` and `lead` (`accountId`, `displayName`) when available. `get_projects` SHALL accept only a `limit` from 1 to 100 (default 50), read Jira project search pages from the first page until the limit is reached or there are no more pages, and return at most `limit` projects with the same fields and the project count. When Jira reports that the project does not exist or is not visible to the user, `get_project` SHALL return an MCP tool error saying that the project was not found or is not visible to the user's Jira account. Other Jira errors SHALL be returned as MCP tool errors.
+
+#### Scenario: Project by id
+- **WHEN** a caller invokes `get_project` with the numeric id of a Jira project, such as the `planItem.id` of a `PROJECT` plan returned by `get_plans`
+- **THEN** the tool returns that project's id, key, name, project type and lead
+
+#### Scenario: Project by key
+- **WHEN** a caller invokes `get_project` with a project key such as `APP`
+- **THEN** the tool returns the same project record as for its id
+
+#### Scenario: Unknown project
+- **WHEN** Jira answers 404 for the requested project
+- **THEN** the tool returns a result with `isError: true` and a message that the project was not found or is not visible to the user's Jira account
+
+#### Scenario: List projects
+- **WHEN** a caller invokes `get_projects` with no arguments
+- **THEN** the tool returns up to 50 projects visible to the user, reading further Jira pages as needed, with the project count
+
+#### Scenario: Limited project list
+- **WHEN** a caller invokes `get_projects` with `limit` 10 and more than 10 projects are visible
+- **THEN** exactly 10 projects are returned and no further Jira pages are read

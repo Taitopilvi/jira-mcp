@@ -2,7 +2,7 @@
 id: CHG-6
 title: Add tools to get and list Jira projects
 project: prj_3d7a81bd
-status: Implementing
+status: Archived
 revision: 23
 tier_floor: 1
 capabilities: []
