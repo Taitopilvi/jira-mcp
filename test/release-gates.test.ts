@@ -54,3 +54,18 @@ describe('external release gates (manual checks)', () => {
     expect(readme).toContain('Confirm them for this Tempo installation');
   });
 });
+
+describe('verify script', () => {
+  it('AC-8: npm run verify runs the format check, lint, strict typecheck, architecture rules and tests', () => {
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
+    const tsconfig = readFileSync(join(root, 'tsconfig.json'), 'utf8');
+    expect(pkg.scripts.verify).toBe(
+      'npm run format:check && npm run lint && npm run check && npm run depcruise && npm test',
+    );
+    expect(pkg.scripts['format:check']).toBe('oxfmt --check');
+    expect(pkg.scripts.lint).toBe('oxlint --deny-warnings');
+    expect(pkg.scripts.check).toBe('tsc --noEmit');
+    expect(pkg.scripts.test).toBe('vitest run');
+    expect(tsconfig).toMatch(/"strict":\s*true/);
+  });
+});
