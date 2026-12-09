@@ -26,6 +26,8 @@ export interface JiraMcpStackProps extends StackProps {
   readonly hostedZoneId: string;
   /** Name of that hosted zone, e.g. `taitopilvi.app`. */
   readonly hostedZoneName: string;
+  /** Optional, non-secret override of the MCP worklog instructions; unset keeps the server's default. */
+  readonly worklogInstructions?: string;
 }
 
 /**
@@ -100,6 +102,7 @@ export class JiraMcpStack extends Stack {
         TEMPO_AUTHORIZE_URL: props.tempoAuthorizeUrl,
         TEMPO_TOKEN_URL: props.tempoTokenUrl,
         NODE_OPTIONS: '--enable-source-maps',
+        ...(props.worklogInstructions === undefined ? {} : { WORKLOG_INSTRUCTIONS: props.worklogInstructions }),
       },
     });
 

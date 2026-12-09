@@ -11,6 +11,7 @@ import {
   STACK_NAME,
   TEMPO_AUTHORIZE_URL,
   TEMPO_TOKEN_URL,
+  WORKLOG_INSTRUCTIONS,
 } from './config.js';
 import { JiraMcpStack } from './stack.js';
 
@@ -27,6 +28,7 @@ export function buildApp(props: AppProps = {}): { app: App; stack: JiraMcpStack 
     domainName: DOMAIN_NAME,
     hostedZoneId: HOSTED_ZONE_ID,
     hostedZoneName: HOSTED_ZONE_NAME,
+    worklogInstructions: WORKLOG_INSTRUCTIONS,
     lambdaAssetPath: typeof assetPath === 'string' && assetPath ? assetPath : DEFAULT_LAMBDA_ASSET_PATH,
   });
   Tags.of(app).add(PROJECT_TAG_KEY, PROJECT_TAG_VALUE);

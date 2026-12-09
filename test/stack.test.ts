@@ -1,17 +1,29 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../infra/build-app.js';
-import { DOMAIN_NAME, HOSTED_ZONE_ID, HOSTED_ZONE_NAME } from '../infra/config.js';
+import {
+  DOMAIN_NAME,
+  HOSTED_ZONE_ID,
+  HOSTED_ZONE_NAME,
+  JIRA_BASE_URL,
+  OAUTH_SECRET_NAME,
+  TEMPO_AUTHORIZE_URL,
+  TEMPO_TOKEN_URL,
+  WORKLOG_INSTRUCTIONS,
+} from '../infra/config.js';
+import { JiraMcpStack } from '../infra/stack.js';
 
 let workDir: string;
+let assetDir: string;
 let template: Template;
 
 beforeAll(() => {
   workDir = mkdtempSync(join(tmpdir(), 'jira-mcp-stack-'));
-  const assetDir = join(workDir, 'lambda');
+  assetDir = join(workDir, 'lambda');
   mkdirSync(assetDir);
   writeFileSync(join(assetDir, 'app.cjs'), 'exports.handler = async () => ({ statusCode: 200 });\n');
   const { stack } = buildApp({ outdir: join(workDir, 'cdk.out'), context: { lambdaAssetPath: assetDir } });
@@ -220,5 +232,30 @@ describe('JiraMcpStack', () => {
         : (tags as Record<string, string> | undefined)?.['factory:project'];
       expect(value, `${id} (${resource.Type})`).toBe('prj_3d7a81bd');
     }
+  });
+
+  it('AC-4: sets no WORKLOG_INSTRUCTIONS variable when infra/config.ts gives none', () => {
+    expect(WORKLOG_INSTRUCTIONS).toBeUndefined();
+    const fn = Object.values(resources()).find((r) => r.Type === 'AWS::Lambda::Function');
+    const environment = fn?.Properties?.Environment as { Variables: Record<string, string> };
+    expect(environment.Variables).not.toHaveProperty('WORKLOG_INSTRUCTIONS');
+  });
+
+  it('AC-4: sets WORKLOG_INSTRUCTIONS to the configured worklog instructions text', () => {
+    const text = 'Sisäiset palaverit: TAIT-227\nLomat: hae kuluvan vuoden tiketti';
+    const stack = new JiraMcpStack(new App({ outdir: join(workDir, 'cdk.out.override') }), 'override', {
+      jiraBaseUrl: JIRA_BASE_URL,
+      oauthSecretName: OAUTH_SECRET_NAME,
+      tempoAuthorizeUrl: TEMPO_AUTHORIZE_URL,
+      tempoTokenUrl: TEMPO_TOKEN_URL,
+      domainName: DOMAIN_NAME,
+      hostedZoneId: HOSTED_ZONE_ID,
+      hostedZoneName: HOSTED_ZONE_NAME,
+      lambdaAssetPath: assetDir,
+      worklogInstructions: text,
+    });
+    Template.fromStack(stack).hasResourceProperties('AWS::Lambda::Function', {
+      Environment: { Variables: Match.objectLike({ WORKLOG_INSTRUCTIONS: text, OAUTH_SECRET_ID: 'jira-mcp/oauth' }) },
+    });
   });
 });
