@@ -1,6 +1,6 @@
 # Tempo MCP
 
-A serverless MCP server for Tempo Timesheets with OAuth sign-in. It runs on AWS Lambda behind API Gateway and exposes seven tools:
+A serverless MCP server for Tempo Timesheets and Tempo Planner with OAuth sign-in. It runs on AWS Lambda behind API Gateway and exposes eleven tools:
 
 - `get_issues` searches Jira by issue key or summary and returns issue ID/key mappings.
 - `get_users` searches Jira users and returns display-name/email-to-account-ID mappings.
@@ -9,6 +9,12 @@ A serverless MCP server for Tempo Timesheets with OAuth sign-in. It runs on AWS 
 - `delete_worklog` permanently deletes a worklog after explicit confirmation.
 - `get_worklogs` fetches individual worklogs—including Jira issue keys, descriptions, authors, time, billable time, and attributes—for a date range.
 - `summarize_worklogs` fetches a date range and totals worklogs by issue, author, or day.
+- `get_plans` lists Tempo Planner plans (time allocated to people), optionally filtered by a `from`/`to` date range (YYYY-MM-DD) and an `assigneeAccountId`. It reads every result page and adds Jira issue keys to `ISSUE` plan items.
+- `create_plan` creates a plan for an `assigneeAccountId` with `startDate`, `endDate` and `secondsPerDay`, plus optional `includeNonWorkingDays` and `description`. Target either a Jira issue with `issueKey` (resolved to its issue ID, plan item type `ISSUE`) or another Tempo plan item with both `planItemId` and `planItemType` (for example a Jira project ID with `PROJECT`). Supplying both, neither, or only half of the pair is rejected.
+- `update_plan` updates selected fields of an existing plan by `planId`, preserving the rest; it can also change the assignee or retarget the plan with the same targeting rules.
+- `delete_plan` permanently deletes a plan by `planId` and requires `confirm: true`.
+
+The plan tools need Tempo Planner access: the Tempo OAuth app (see [OAuth apps and secret](#oauth-apps-and-secret)) and the signed-in user must have the Tempo Planner permission to view and manage plans (shown in Tempo settings as the Plans/Planner view and manage permission; confirm the exact name for this Tempo installation). Without it, the plan tools return Tempo's authorization error as a tool error.
 
 The endpoint supports current MCP Streamable HTTP plus the stateless 2025-era protocol. Responses are JSON-only, which is a good fit for API Gateway/Lambda; long-lived MCP subscriptions and server notifications are intentionally not supported.
 
@@ -76,7 +82,7 @@ The infrastructure is an AWS CDK application in `infra/` (stack `jira-mcp`, acco
 Two OAuth apps and one secret are created outside the stack before a release:
 
 - **Atlassian:** an OAuth 2.0 (3LO) app in the Atlassian developer console with the Jira API scopes `read:jira-user` and `read:jira-work`. Its callback URL is `https://jira-mcp.taitopilvi.app/oauth/callback/atlassian`, and its distribution must allow the Taitopilvi site.
-- **Tempo:** an OAuth app in Tempo settings, created by a Jira admin, with redirect URI `https://jira-mcp.taitopilvi.app/oauth/callback/tempo`. The Tempo authorize and token URLs are `TEMPO_AUTHORIZE_URL` and `TEMPO_TOKEN_URL` in `infra/config.ts`. Confirm them for this Tempo installation; a Forge-installed Tempo uses a different authorize URL.
+- **Tempo:** an OAuth app in Tempo settings, created by a Jira admin, with redirect URI `https://jira-mcp.taitopilvi.app/oauth/callback/tempo`. The Tempo authorize and token URLs are `TEMPO_AUTHORIZE_URL` and `TEMPO_TOKEN_URL` in `infra/config.ts`. Confirm them for this Tempo installation; a Forge-installed Tempo uses a different authorize URL. For the plan tools, the app also needs the Tempo Planner permission to view and manage plans.
 - **Secret:** a Secrets Manager secret named `jira-mcp/oauth` in account `729867313907`, `eu-north-1`, with the JSON value `{"atlassianClientId": "…", "atlassianClientSecret": "…", "tempoClientId": "…", "tempoClientSecret": "…"}`. The stack imports it by name and grants the function read access only. The value never appears in the repository or the template.
 
 The stack output `OAuthCallbackUrls` lists both callback URLs. Without the apps and the secret, the endpoint deploys and `/health` passes, but sign-in fails.

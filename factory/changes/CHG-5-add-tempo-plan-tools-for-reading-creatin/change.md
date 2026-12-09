@@ -113,7 +113,7 @@ The system SHALL provide `create_plan`, `update_plan` and `delete_plan`. A plan 
 - [x] 2. Register `get_plans` in `src/server.ts` with optional `from`/`to`/`assigneeAccountId`, read-only/idempotent annotations, and Jira key enrichment of `ISSUE` plan items (generalise or add a helper next to `enrichIssueKeys()`); add tool tests (AC-1, AC-2, AC-6)
 - [x] 3. Register `create_plan` with the issue-key or `planItemId` + `planItemType` targeting, zod refinement rejecting conflicting or incomplete targeting, required assignee/dates/`secondsPerDay`, and optional `includeNonWorkingDays`/`description`; add tool tests (AC-1, AC-3, AC-6)
 - [x] 4. Register `update_plan` (plan id plus optional fields, same targeting rules, at-least-one-field refinement) that fetches the plan, merges and PUTs it, and `delete_plan` with `confirm: z.literal(true)` mirroring `delete_worklog`; add tool tests (AC-1, AC-4, AC-5, AC-6)
-- [ ] 5. Update `test/server.test.ts` for the eleven tools in registration order, document the four plan tools and the Tempo Planner permission prerequisite in `README.md`, and run `npm run verify` (AC-1, AC-7, AC-8)
+- [x] 5. Update `test/server.test.ts` for the eleven tools in registration order, document the four plan tools and the Tempo Planner permission prerequisite in `README.md`, and run `npm run verify` (AC-1, AC-7, AC-8)
 
 ## Risk
 - The Tempo Planner field and query names are a working contract, not verified in this repository; wrong names would make the tools fail against real Tempo while mocked tests pass. Mitigated by step 1 checking the API docs first.

@@ -68,4 +68,13 @@ describe('README', () => {
     expect(readme).toContain('has no CAA records');
     expect(readme).not.toMatch(/cdk deploy(?! --app cdk\.out)|aws route53|route 53 console/i);
   });
+
+  it('AC-7: documents the four plan tools and the Tempo Planner permission prerequisite', () => {
+    for (const tool of ['get_plans', 'create_plan', 'update_plan', 'delete_plan']) {
+      expect(readme).toContain(`\`${tool}\``);
+    }
+    expect(readme).toContain('exposes eleven tools');
+    expect(readme).toContain('Tempo Planner permission to view and manage plans');
+    expect(readme).toContain('`confirm: true`');
+  });
 });
