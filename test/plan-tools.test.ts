@@ -163,3 +163,107 @@ describe('get_plans', () => {
     expect(result.content[0]!.text).toContain('Tempo API returned 403');
   });
 });
+
+describe('create_plan', () => {
+  const createdPlan = (body: Record<string, unknown>) => ({
+    id: 77,
+    assignee: { id: body.assigneeId, type: 'USER' },
+    planItem: { id: body.planItemId, type: body.planItemType },
+    startDate: body.startDate,
+    endDate: body.endDate,
+    plannedSecondsPerDay: body.plannedSeconds,
+  });
+
+  it('AC-3: resolves an issue key to the Jira issue id and creates an ISSUE plan', async () => {
+    const fetcher = mockFetch(
+      (url, init) =>
+        url.pathname === '/4/plans' && init.method === 'POST' ? json(createdPlan(bodyOf(init))) : undefined,
+      jiraIssues([{ id: '10042', key: 'PROJ-42' }]),
+    );
+
+    const result = await callTool(fetcher, 'create_plan', {
+      issueKey: 'PROJ-42',
+      assigneeAccountId: 'user-id',
+      startDate: '2026-12-14',
+      endDate: '2026-12-18',
+      secondsPerDay: 14400,
+      includeNonWorkingDays: false,
+      description: 'Implementation',
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      id: 77,
+      planItem: { id: '10042', type: 'ISSUE', key: 'PROJ-42' },
+    });
+    expect(result.content[0]!.text).toBe('Created Tempo plan 77 on PROJ-42.');
+    const calls = tempoCalls(fetcher);
+    expect(calls).toHaveLength(1);
+    expect(bodyOf(calls[0]!.init)).toEqual({
+      assigneeId: 'user-id',
+      assigneeType: 'USER',
+      planItemId: '10042',
+      planItemType: 'ISSUE',
+      startDate: '2026-12-14',
+      endDate: '2026-12-18',
+      plannedSeconds: 14400,
+      effortPersistenceType: 'SECONDS_PER_DAY',
+      includeNonWorkingDays: false,
+      description: 'Implementation',
+    });
+  });
+
+  it('AC-3: creates a plan for an explicit PROJECT plan item without a Jira lookup', async () => {
+    const fetcher = mockFetch((url, init) =>
+      url.pathname === '/4/plans' && init.method === 'POST' ? json(createdPlan(bodyOf(init))) : undefined,
+    );
+
+    const result = await callTool(fetcher, 'create_plan', {
+      planItemId: '10000',
+      planItemType: 'PROJECT',
+      assigneeAccountId: 'user-id',
+      startDate: '2026-12-14',
+      endDate: '2026-12-18',
+      secondsPerDay: 7200,
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({ id: 77, planItem: { id: '10000', type: 'PROJECT' } });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(bodyOf(tempoCalls(fetcher)[0]!.init)).toMatchObject({ planItemId: '10000', planItemType: 'PROJECT' });
+  });
+
+  const base = { assigneeAccountId: 'user-id', startDate: '2026-12-14', endDate: '2026-12-18', secondsPerDay: 3600 };
+  it.each([
+    [
+      'both an issue key and a plan item',
+      { ...base, issueKey: 'PROJ-42', planItemId: '10000', planItemType: 'PROJECT' },
+    ],
+    ['an issue key and a plan item type', { ...base, issueKey: 'PROJ-42', planItemType: 'PROJECT' }],
+    ['a plan item id without a type', { ...base, planItemId: '10000' }],
+    ['a plan item type without an id', { ...base, planItemType: 'PROJECT' }],
+    ['no target', base],
+    ['no assignee', { issueKey: 'PROJ-42', startDate: '2026-12-14', endDate: '2026-12-18', secondsPerDay: 3600 }],
+    ['an end date before the start date', { ...base, issueKey: 'PROJ-42', endDate: '2026-12-01' }],
+  ])('AC-3: rejects %s without calling Tempo or Jira', async (_case, args) => {
+    const fetcher = mockFetch();
+    const result = await callTool(fetcher, 'create_plan', args);
+    expect(result.isError).toBe(true);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('AC-6: returns Tempo errors as tool errors', async () => {
+    const fetcher = mockFetch(tempo('POST', '/plans', () => new Response('Plan cannot be created', { status: 400 })));
+    const result = await callTool(fetcher, 'create_plan', { ...base, planItemId: '10000', planItemType: 'PROJECT' });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain('Tempo API returned 400: Plan cannot be created');
+  });
+
+  it('AC-6: returns Jira lookup errors as tool errors without calling Tempo', async () => {
+    const fetcher = mockFetch(jiraIssues([]));
+    const result = await callTool(fetcher, 'create_plan', { ...base, issueKey: 'PROJ-404' });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain('PROJ-404 was not found');
+    expect(tempoCalls(fetcher)).toHaveLength(0);
+  });
+});

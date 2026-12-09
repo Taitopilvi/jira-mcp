@@ -16,6 +16,32 @@ const worklogFilters = z
     issueKeys: z.array(z.string().min(2)).max(50).optional(),
   })
   .refine(({ from, to }) => from <= to, { message: '`from` must not be after `to`' });
+const issueKey = z.string().regex(/^[A-Za-z][A-Za-z0-9_]*-\d+$/);
+const planTarget = {
+  issueKey: issueKey.optional().describe('Jira issue key to plan against, for example PROJ-123'),
+  planItemId: z
+    .string()
+    .regex(/^\d+$/)
+    .optional()
+    .describe('Tempo plan item ID, for example a Jira project ID; use with planItemType instead of issueKey'),
+  planItemType: z.enum(['ISSUE', 'PROJECT']).optional().describe('Tempo plan item type for planItemId'),
+};
+const planFields = {
+  startDate: date,
+  endDate: date,
+  secondsPerDay: z.number().int().positive().max(86_400).describe('Planned seconds per day'),
+  includeNonWorkingDays: z.boolean().optional(),
+  description: z.string().max(4000).optional(),
+};
+type PlanTargetInput = { issueKey?: string; planItemId?: string; planItemType?: 'ISSUE' | 'PROJECT' };
+const hasCompletePlanItemPair = ({ planItemId, planItemType }: PlanTargetInput) =>
+  (planItemId === undefined) === (planItemType === undefined);
+const hasSingleTarget = ({ issueKey, planItemId, planItemType }: PlanTargetInput) =>
+  !(issueKey !== undefined && (planItemId !== undefined || planItemType !== undefined));
+const targetingMessage =
+  'Target the plan with either issueKey or both planItemId and planItemType, not both or only half of the pair';
+const datesInOrder = ({ startDate, endDate }: { startDate?: string; endDate?: string }) =>
+  !startDate || !endDate || startDate <= endDate;
 
 export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fetch, jiraConfig: JiraConfig = {}) {
   return createMcpHandler(
@@ -280,6 +306,55 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
         },
       );
 
+      server.registerTool(
+        'create_plan',
+        {
+          title: 'Create Tempo plan',
+          description:
+            'Create a Tempo Planner plan that allocates an assignee time per day on a Jira issue (issueKey) or another Tempo plan item such as a project (planItemId + planItemType).',
+          inputSchema: z
+            .object({
+              ...planTarget,
+              assigneeAccountId: z.string().min(1).describe('Atlassian account ID of the plan assignee'),
+              ...planFields,
+            })
+            .refine(
+              (input) =>
+                hasCompletePlanItemPair(input) &&
+                hasSingleTarget(input) &&
+                (input.issueKey !== undefined || input.planItemId !== undefined),
+              { message: targetingMessage },
+            )
+            .refine(datesInOrder, { message: '`startDate` must not be after `endDate`' }),
+          annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
+        },
+        async (input) => {
+          try {
+            const target = await resolvePlanTarget(input, jira);
+            const plan = await tempo.createPlan({
+              assigneeId: input.assigneeAccountId,
+              assigneeType: 'USER',
+              planItemId: target!.planItemId,
+              planItemType: target!.planItemType,
+              startDate: input.startDate,
+              endDate: input.endDate,
+              plannedSeconds: input.secondsPerDay,
+              effortPersistenceType: 'SECONDS_PER_DAY',
+              includeNonWorkingDays: input.includeNonWorkingDays,
+              description: input.description,
+            });
+            const [result] = await enrichPlanIssueKeys([plan], jira);
+            const targetLabel = input.issueKey ?? `${target!.planItemType} ${target!.planItemId}`;
+            return {
+              content: [{ type: 'text', text: `Created Tempo plan ${plan.id} on ${targetLabel}.` }],
+              structuredContent: result!,
+            };
+          } catch (error) {
+            return toolError(error);
+          }
+        },
+      );
+
       return server;
     },
     { legacy: 'stateless', responseMode: 'json', onerror: (error) => console.error(error) },
@@ -320,4 +395,14 @@ async function enrichPlanIssueKeys(plans: TempoPlan[], jira: JiraClient): Promis
     const key = keys.get(String(plan.planItem!.id));
     return key ? { ...plan, planItem: { ...plan.planItem!, key } } : plan;
   });
+}
+
+/** Resolves an issue key (Jira lookup, type `ISSUE`) or an explicit plan item pair; undefined when neither is given. */
+async function resolvePlanTarget(
+  { issueKey, planItemId, planItemType }: PlanTargetInput,
+  jira: JiraClient,
+): Promise<{ planItemId: string; planItemType: 'ISSUE' | 'PROJECT' } | undefined> {
+  if (issueKey) return { planItemId: await jira.getIssueId(issueKey), planItemType: 'ISSUE' };
+  if (planItemId && planItemType) return { planItemId, planItemType };
+  return undefined;
 }
