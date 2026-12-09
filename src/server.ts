@@ -43,10 +43,42 @@ const targetingMessage =
 const datesInOrder = ({ startDate, endDate }: { startDate?: string; endDate?: string }) =>
   !startDate || !endDate || startDate <= endDate;
 
+/**
+ * Built-in Finnish worklog guidance sent to MCP clients in the `initialize` response. Override it with the
+ * `WORKLOG_INSTRUCTIONS` environment variable.
+ */
+export const DEFAULT_WORKLOG_INSTRUCTIONS = `Taitopilven sisäisen, ei-laskutettavan työajan kirjausohjeet. Kun käyttäjä kirjaa sisäistä työtä, käytä seuraavia Jira-tikettejä:
+- Biweekly ja kiertävät palaverit (Asiakkuuspalaveri, Retro, Työhyvinvointipalaveri ja DOIT-palaveri): TAIT-205 Biweekly
+- Sisäiset muut palaverit, myös pienemmän porukan palaverit (ei Biweekly, Retro, Projektipalaveri tai DOIT), sisäiset kokoukset ja tiedotukset: TAIT-227 Sisäiset kokoukset ja tiedotukset ja ei-laskutettava viestintä
+- E-mailit ja muu ei-laskutettava pakollinen viestintä: TAIT-227
+- Sisäiset järjestelmät, koneen päivitys ym.: TAIT-167 Yleinen IT
+- Vuosilomat: kuluvan vuoden "Lomat <vuosi>" -tiketti. Hae se get_issues-työkalulla hakusanalla "Lomat" ja kuluvalla vuodella (esimerkki: TAIT-269 Lomat 2026). Älä käytä aina TAIT-269:ää.
+- Palkattomat vapaat: TAIT-98 Palkattomat vapaat. Muistuta käyttäjää ilmoittamaan palkattomasta vapaasta palkanmaksuun.
+- Strategiatyö: TAIT-218 Strategia
+- Rekrytointi: TAIT-148 Rekrytointi
+- Perehdytys: käyttäjän oma LAU-tiketti, jonka mentori on tehnyt (projekti Lähtölaukaisu)
+- Opiskelu: käyttäjän oma OP-tiketti (projekti Opiskelu)
+- Myynti: TAIT-138 Myynti - Yleinen. Jos asiakaskohtainen myyntitiketti on olemassa, valitse se.
+- Markkinointi: TAIT-194 Markkinointi ja mainostus
+- Tietotiistai: DOIT-238
+- Touhutorstai: DOIT-40
+- Toimiston pyöritys (kauppatilaukset, huolto, kukkien kastelu): TAIT-163 Toimiston ylläpito
+- Matkalaskut, kuitit ja muu projekteihin liittymätön taloushallinto: TAIT-105 Taloushallinto`;
+
+/**
+ * Returns the `WORKLOG_INSTRUCTIONS` text with literal `\n` turned into newlines and surrounding whitespace
+ * trimmed, or the built-in default when the variable is unset, empty or only whitespace.
+ */
+export function resolveWorklogInstructions(env: NodeJS.ProcessEnv = process.env): string {
+  const text = (env.WORKLOG_INSTRUCTIONS ?? '').replaceAll('\\n', '\n').trim();
+  return text || DEFAULT_WORKLOG_INSTRUCTIONS;
+}
+
 export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fetch, jiraConfig: JiraConfig = {}) {
+  const instructions = resolveWorklogInstructions();
   return createMcpHandler(
     () => {
-      const server = new McpServer({ name: 'tempo-mcp', version: '0.1.0' });
+      const server = new McpServer({ name: 'tempo-mcp', version: '0.1.0' }, { instructions });
       const tempo = new TempoClient(token, undefined, fetcher);
       const jira = new JiraClient(jiraConfig, fetcher);
 
