@@ -69,3 +69,13 @@ describe('verify script', () => {
     expect(tsconfig).toMatch(/"strict":\s*true/);
   });
 });
+
+describe('project tools release checks', () => {
+  it('AC-10: npm run verify and npm run build run the format check, lint, typecheck, architecture rules, tests, bundle and synth', () => {
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
+    expect(pkg.scripts.verify).toBe(
+      'npm run format:check && npm run lint && npm run check && npm run depcruise && npm test',
+    );
+    expect(pkg.scripts.build).toBe('npm run check && npm run bundle && npm test && npm run synth');
+  });
+});

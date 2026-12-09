@@ -32,6 +32,20 @@ const jiraIssues =
   (url) =>
     url.href === `${jiraBase}/rest/api/3/search/jql` ? json({ issues }) : undefined;
 
+const jiraProjects =
+  (projects: Array<{ id: string; key: string; name: string }>): Route =>
+  (url) => {
+    const match = /^\/ex\/jira\/cloud-id\/rest\/api\/3\/project\/([^/]+)$/.exec(url.pathname);
+    if (!match) return undefined;
+    const project = projects.find(({ id }) => id === match[1]);
+    return project
+      ? json({ ...project, projectTypeKey: 'software' })
+      : new Response('{"errorMessages":["No project could be found"]}', { status: 404 });
+  };
+
+const projectCalls = (fetcher: ReturnType<typeof mockFetch>) =>
+  fetcher.mock.calls.map(([input]) => new URL(String(input))).filter(({ pathname }) => pathname.includes('/project/'));
+
 const tempo =
   (method: string, path: string, response: () => Response): Route =>
   (url, init) =>
@@ -147,6 +161,74 @@ describe('get_plans', () => {
     expect(searchParams.getAll('accountIds')).toEqual(['user-id']);
   });
 
+  const projectPlans = () =>
+    tempo('GET', '/plans', () =>
+      json({
+        results: [
+          { id: 1, planItem: { id: '10000', type: 'PROJECT' }, startDate: '2026-12-01', endDate: '2026-12-02' },
+          { id: 2, planItem: { id: '10042', type: 'ISSUE' }, startDate: '2026-12-01', endDate: '2026-12-02' },
+          { id: 3, planItem: { id: '10000', type: 'PROJECT' }, startDate: '2026-12-03', endDate: '2026-12-04' },
+          { id: 4, planItem: { id: '10001', type: 'PROJECT' }, startDate: '2026-12-05', endDate: '2026-12-06' },
+        ],
+        metadata: {},
+      }),
+    );
+
+  it('AC-6: adds key and name to PROJECT plan items, asking Jira once per distinct project id', async () => {
+    const fetcher = mockFetch(
+      projectPlans(),
+      jiraIssues([{ id: '10042', key: 'PROJ-42' }]),
+      jiraProjects([
+        { id: '10000', key: 'APP', name: 'App' },
+        { id: '10001', key: 'WEB', name: 'Web' },
+      ]),
+    );
+
+    const result = await callTool(fetcher, 'get_plans', {});
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      planCount: 4,
+      plans: [
+        { id: 1, planItem: { id: '10000', type: 'PROJECT', key: 'APP', name: 'App' } },
+        { id: 2, planItem: { id: '10042', type: 'ISSUE', key: 'PROJ-42' } },
+        { id: 3, planItem: { id: '10000', type: 'PROJECT', key: 'APP', name: 'App' } },
+        { id: 4, planItem: { id: '10001', type: 'PROJECT', key: 'WEB', name: 'Web' } },
+      ],
+    });
+    expect((result.structuredContent!.plans as Array<{ planItem: object }>)[1]!.planItem).not.toHaveProperty('name');
+    expect(
+      projectCalls(fetcher)
+        .map(({ pathname }) => pathname)
+        .sort(),
+    ).toEqual(['/ex/jira/cloud-id/rest/api/3/project/10000', '/ex/jira/cloud-id/rest/api/3/project/10001']);
+    const jiraCall = fetcher.mock.calls.find(([input]) => String(input).includes('/search/jql'));
+    expect(bodyOf(jiraCall![1]!).jql).toBe('id in (10042)');
+  });
+
+  it.each([
+    ['404', () => new Response('{"errorMessages":["No project could be found"]}', { status: 404 })],
+    ['500', () => new Response('Internal error', { status: 500 })],
+  ])(
+    'AC-8: still returns PROJECT plans without key and name when the project lookup fails with %s',
+    async (_c, fail) => {
+      const fetcher = mockFetch(
+        projectPlans(),
+        jiraIssues([{ id: '10042', key: 'PROJ-42' }]),
+        (url) => (url.pathname.endsWith('/project/10001') ? fail() : undefined),
+        jiraProjects([{ id: '10000', key: 'APP', name: 'App' }]),
+      );
+
+      const result = await callTool(fetcher, 'get_plans', {});
+
+      expect(result.isError).toBeFalsy();
+      const plans = result.structuredContent!.plans as Array<{ id: number; planItem: Record<string, unknown> }>;
+      expect(plans).toHaveLength(4);
+      expect(plans[0]!.planItem).toMatchObject({ key: 'APP', name: 'App' });
+      expect(plans[3]!.planItem).toEqual({ id: '10001', type: 'PROJECT' });
+    },
+  );
+
   it('AC-2: rejects a range where from is after to without calling Tempo', async () => {
     const fetcher = mockFetch();
     const result = await callTool(fetcher, 'get_plans', { from: '2026-12-31', to: '2026-12-01' });
@@ -213,7 +295,7 @@ describe('create_plan', () => {
     });
   });
 
-  it('AC-3: creates a plan for an explicit PROJECT plan item without a Jira lookup', async () => {
+  it('AC-3: creates a plan for an explicit PROJECT plan item without a Jira issue lookup', async () => {
     const fetcher = mockFetch((url, init) =>
       url.pathname === '/4/plans' && init.method === 'POST' ? json(createdPlan(bodyOf(init))) : undefined,
     );
@@ -229,8 +311,35 @@ describe('create_plan', () => {
 
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toMatchObject({ id: 77, planItem: { id: '10000', type: 'PROJECT' } });
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(tempoCalls(fetcher)).toHaveLength(1);
+    expect(fetcher.mock.calls.some(([input]) => String(input).includes('/search/jql'))).toBe(false);
     expect(bodyOf(tempoCalls(fetcher)[0]!.init)).toMatchObject({ planItemId: '10000', planItemType: 'PROJECT' });
+  });
+
+  it('AC-7: returns the created PROJECT plan item with the project key and name', async () => {
+    const fetcher = mockFetch(
+      (url, init) =>
+        url.pathname === '/4/plans' && init.method === 'POST' ? json(createdPlan(bodyOf(init))) : undefined,
+      jiraProjects([{ id: '10000', key: 'APP', name: 'App' }]),
+    );
+
+    const result = await callTool(fetcher, 'create_plan', {
+      planItemId: '10000',
+      planItemType: 'PROJECT',
+      assigneeAccountId: 'user-id',
+      startDate: '2026-12-14',
+      endDate: '2026-12-18',
+      secondsPerDay: 7200,
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      id: 77,
+      planItem: { id: '10000', type: 'PROJECT', key: 'APP', name: 'App' },
+    });
+    expect(projectCalls(fetcher).map(({ pathname }) => pathname)).toEqual([
+      '/ex/jira/cloud-id/rest/api/3/project/10000',
+    ]);
   });
 
   const base = { assigneeAccountId: 'user-id', startDate: '2026-12-14', endDate: '2026-12-18', secondsPerDay: 3600 };
@@ -283,8 +392,9 @@ describe('update_plan', () => {
     rule: 'NEVER',
   };
 
-  function planServer(current: Record<string, unknown> = currentPlan) {
+  function planServer(current: Record<string, unknown> = currentPlan, ...extra: Route[]) {
     return mockFetch(
+      ...extra,
       tempo('GET', '/plans/77', () => json(current)),
       (url, init) =>
         url.pathname === '/4/plans/77' && init.method === 'PUT'
@@ -368,6 +478,16 @@ describe('update_plan', () => {
     const fetcher = planServer();
     await callTool(fetcher, 'update_plan', { planId: 77, planItemId: '10000', planItemType: 'PROJECT' });
     expect(putBody(fetcher)).toMatchObject({ planItemId: '10000', planItemType: 'PROJECT', plannedSeconds: 14400 });
+  });
+
+  it('AC-7: returns the updated PROJECT plan item with the project key and name', async () => {
+    const fetcher = planServer(currentPlan, jiraProjects([{ id: '10000', key: 'APP', name: 'App' }]));
+    const result = await callTool(fetcher, 'update_plan', { planId: 77, planItemId: '10000', planItemType: 'PROJECT' });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      id: 77,
+      planItem: { id: '10000', type: 'PROJECT', key: 'APP', name: 'App' },
+    });
   });
 
   it.each([

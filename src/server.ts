@@ -419,6 +419,58 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
         },
       );
 
+      server.registerTool(
+        'get_project',
+        {
+          title: 'Get Jira project',
+          description:
+            'Get one Jira project by numeric project ID (for example the planItem.id of a PROJECT plan) or project key, and return its ID, key, name, project type, and lead.',
+          inputSchema: z.object({
+            projectIdOrKey: z
+              .string()
+              .regex(/^(\d+|[A-Za-z][A-Za-z0-9_]*)$/, 'Use a numeric Jira project ID or a project key')
+              .describe('Numeric Jira project ID, for example 10001, or project key, for example APP'),
+          }),
+          annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+        },
+        async ({ projectIdOrKey }) => {
+          try {
+            const project = await jira.getProject(projectIdOrKey);
+            return {
+              content: [{ type: 'text', text: JSON.stringify(project, null, 2) }],
+              structuredContent: { ...project },
+            };
+          } catch (error) {
+            return toolError(error);
+          }
+        },
+      );
+
+      server.registerTool(
+        'get_projects',
+        {
+          title: 'Get Jira projects',
+          description:
+            'List the Jira projects visible to you and return their ID, key, name, project type, and lead, for example to find a project ID for a PROJECT plan.',
+          inputSchema: z.object({
+            limit: z.number().int().min(1).max(100).default(50),
+          }),
+          annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+        },
+        async ({ limit }) => {
+          try {
+            const projects = await jira.getProjects(limit);
+            const result = { projectCount: projects.length, projects };
+            return {
+              content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+              structuredContent: result,
+            };
+          } catch (error) {
+            return toolError(error);
+          }
+        },
+      );
+
       return server;
     },
     { legacy: 'stateless', responseMode: 'json', onerror: (error) => console.error(error) },
@@ -454,10 +506,25 @@ async function enrichPlanIssueKeys(plans: TempoPlan[], jira: JiraClient): Promis
     plan.planItem?.type === 'ISSUE' && plan.planItem.id !== undefined && !plan.planItem.key;
   const issueIds = [...new Set(plans.filter(isUnkeyedIssue).map((plan) => String(plan.planItem!.id)))];
   const keys = await jira.getIssueKeys(issueIds);
-  return plans.map((plan) => {
+  const keyed = plans.map((plan) => {
     if (!isUnkeyedIssue(plan)) return plan;
     const key = keys.get(String(plan.planItem!.id));
     return key ? { ...plan, planItem: { ...plan.planItem!, key } } : plan;
+  });
+  return enrichPlanProjects(keyed, jira);
+}
+
+/** Adds the Jira project key and name to `PROJECT` plan items; a failed lookup leaves the item unchanged. */
+async function enrichPlanProjects(plans: TempoPlan[], jira: JiraClient): Promise<TempoPlan[]> {
+  const isProject = (plan: TempoPlan) => plan.planItem?.type === 'PROJECT' && plan.planItem.id !== undefined;
+  const projectIds = [...new Set(plans.filter(isProject).map((plan) => String(plan.planItem!.id)))];
+  const projects = new Map(
+    await Promise.all(projectIds.map(async (id) => [id, await jira.getProject(id).catch(() => undefined)] as const)),
+  );
+  return plans.map((plan) => {
+    if (!isProject(plan)) return plan;
+    const project = projects.get(String(plan.planItem!.id));
+    return project ? { ...plan, planItem: { ...plan.planItem!, key: project.key, name: project.name } } : plan;
   });
 }
 
