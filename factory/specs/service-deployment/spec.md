@@ -43,15 +43,15 @@ The CDK application SHALL provide a regional ACM TLS certificate, API Gateway cu
 - **THEN** the template contains the `.app` certificate with DNS validation targeting the confirmed hosted-zone ID, the custom domain, the alias record in that zone, and the required `.app` outputs, with no lookup context and no claim about live DNS, delegation, or CAA state.
 
 ### Requirement: Runtime configuration and public health
-The deployed Lambda SHALL preserve Node.js 22, arm64, the existing timeout/memory/source-map settings, and a non-secret `JIRA_BASE_URL` configuration. `GET /health` SHALL return HTTP 200 with JSON status `ok` without caller credentials. Factory's production smoke command SHALL test `https://jira-mcp.taitopilvi.app/health`.
+The deployed Lambda SHALL preserve Node.js 22, arm64, and the existing timeout, memory and source-map settings. It SHALL be configured only with non-secret values: `JIRA_BASE_URL`, `PUBLIC_BASE_URL`, the OAuth table name, the Tempo authorize and token URLs, and the name of the Secrets Manager secret `jira-mcp/oauth`. That secret holds the Atlassian and Tempo OAuth app credentials; the stack imports it by name and never creates or embeds it, and the function may only read it. `GET /health` SHALL return HTTP 200 with JSON status `ok` without credentials and without reading the table or secret. Factory's production smoke command SHALL test `https://jira-mcp.taitopilvi.app/health`.
 
 #### Scenario: Public health check
 - **WHEN** an unauthenticated client sends `GET https://jira-mcp.taitopilvi.app/health`
 - **THEN** the response is HTTP 200 and reports `{"status":"ok"}`.
 
-#### Scenario: No upstream credentials in configuration
+#### Scenario: No secrets in configuration
 - **WHEN** the stack and deployment configuration are inspected
-- **THEN** they contain no Tempo token, Jira token, user email, or other caller secret; the only Jira environment setting is the non-secret base URL.
+- **THEN** they contain no OAuth client secret, Tempo token, Jira token or user email; OAuth app credentials are referenced only by the secret name.
 
 ### Requirement: Production cost attribution
 Every taggable AWS resource created for the application SHALL carry the cost allocation tag `factory:project` with value `prj_3d7a81bd`.
@@ -59,3 +59,10 @@ Every taggable AWS resource created for the application SHALL carry the cost all
 #### Scenario: Synthesised resources are tagged
 - **WHEN** the production cloud assembly is inspected
 - **THEN** all application resources that support tags include `factory:project=prj_3d7a81bd`.
+
+### Requirement: OAuth routes and state storage
+The HTTP API SHALL route `ANY /mcp`, `GET /health`, `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-authorization-server`, `GET`/`POST /authorize`, `POST /register`, `POST /token`, `GET /oauth/callback/atlassian` and `GET /oauth/callback/tempo` to the function. CORS SHALL allow the `authorization`, `content-type`, `mcp-protocol-version` and `mcp-session-id` headers and expose `www-authenticate`. OAuth state SHALL be kept in an on-demand, encrypted-at-rest DynamoDB table whose items expire through a `ttl` attribute. The stack SHALL output the two OAuth callback URLs.
+
+#### Scenario: Synthesised OAuth infrastructure
+- **WHEN** the CDK application is synthesised offline
+- **THEN** the template contains the routes, CORS settings, the TTL-enabled encrypted table, a read grant on the imported `jira-mcp/oauth` secret, the callback-URL output, and the project tag on every taggable resource.

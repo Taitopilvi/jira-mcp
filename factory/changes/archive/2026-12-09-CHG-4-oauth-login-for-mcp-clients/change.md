@@ -2,7 +2,7 @@
 id: CHG-4
 title: OAuth login for MCP clients
 project: prj_3d7a81bd
-status: Implementing
+status: Archived
 revision: 2
 tier_floor: 1
 capabilities: []
