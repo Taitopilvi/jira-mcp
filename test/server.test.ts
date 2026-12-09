@@ -122,7 +122,16 @@ describe('worklog instructions', () => {
     ]) {
       expect(instructions).toContain(key);
     }
-    expect(instructions).toContain('kuluvan vuoden "Lomat <vuosi>"');
+    for (const seasonRule of ['1.4.–31.3.', 'tammi–maaliskuussa', 'edellinen vuosi', 'lomapäivän']) {
+      expect(instructions).toContain(seasonRule);
+    }
+    for (const example of ['31.12.2026 → Lomat 2026', '15.1.2027', '31.3.2027 → Lomat 2026', '1.4.2027 → Lomat 2027']) {
+      expect(instructions).toContain(example);
+    }
+    expect(instructions).not.toContain('kuluvan vuoden');
+    for (const warning of ['summarize_worklogs', '187,5 h', '5 viikkoa', 'Älä estä kirjausta']) {
+      expect(instructions).toContain(warning);
+    }
     expect(instructions).toContain('get_issues');
     expect(instructions).toContain('esimerkki: TAIT-269 Lomat 2026');
   });
@@ -144,5 +153,134 @@ describe('worklog instructions', () => {
       vi.stubEnv('WORKLOG_INSTRUCTIONS', value);
       expect(await initializeInstructions()).toBe(DEFAULT_WORKLOG_INSTRUCTIONS);
     }
+  });
+});
+
+const holidayLine = DEFAULT_WORKLOG_INSTRUCTIONS.split('\n').find((line) => line.startsWith('- Vuosilomat:')) ?? '';
+
+const previousDefaultLines = [
+  'Taitopilven sisäisen, ei-laskutettavan työajan kirjausohjeet. Kun käyttäjä kirjaa sisäistä työtä, käytä seuraavia Jira-tikettejä:',
+  '- Biweekly ja kiertävät palaverit (Asiakkuuspalaveri, Retro, Työhyvinvointipalaveri ja DOIT-palaveri): TAIT-205 Biweekly',
+  '- Sisäiset muut palaverit, myös pienemmän porukan palaverit (ei Biweekly, Retro, Projektipalaveri tai DOIT), sisäiset kokoukset ja tiedotukset: TAIT-227 Sisäiset kokoukset ja tiedotukset ja ei-laskutettava viestintä',
+  '- E-mailit ja muu ei-laskutettava pakollinen viestintä: TAIT-227',
+  '- Sisäiset järjestelmät, koneen päivitys ym.: TAIT-167 Yleinen IT',
+  '- Palkattomat vapaat: TAIT-98 Palkattomat vapaat. Muistuta käyttäjää ilmoittamaan palkattomasta vapaasta palkanmaksuun.',
+  '- Strategiatyö: TAIT-218 Strategia',
+  '- Rekrytointi: TAIT-148 Rekrytointi',
+  '- Perehdytys: käyttäjän oma LAU-tiketti, jonka mentori on tehnyt (projekti Lähtölaukaisu)',
+  '- Opiskelu: käyttäjän oma OP-tiketti (projekti Opiskelu)',
+  '- Myynti: TAIT-138 Myynti - Yleinen. Jos asiakaskohtainen myyntitiketti on olemassa, valitse se.',
+  '- Markkinointi: TAIT-194 Markkinointi ja mainostus',
+  '- Tietotiistai: DOIT-238',
+  '- Touhutorstai: DOIT-40',
+  '- Toimiston pyöritys (kauppatilaukset, huolto, kukkien kastelu): TAIT-163 Toimiston ylläpito',
+  '- Matkalaskut, kuitit ja muu projekteihin liittymätön taloushallinto: TAIT-105 Taloushallinto',
+];
+
+describe('CHG-8 vacation season holiday guidance', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('AC-1: the holiday line states the 1.4.–31.3. vacation season rule chosen by the leave day', () => {
+    expect(holidayLine).toContain('lomakauden "Lomat <vuosi>" -tiketti');
+    expect(holidayLine).toContain('Lomakausi on 1.4.–31.3.');
+    expect(holidayLine).toContain('jos lomapäivä on huhti–joulukuussa, vuosi on lomapäivän vuosi');
+    expect(holidayLine).toContain('jos lomapäivä on tammi–maaliskuussa, vuosi on edellinen vuosi');
+    expect(holidayLine).toContain('Valitse tiketti lomapäivän, ei kirjauspäivän, mukaan');
+    expect(DEFAULT_WORKLOG_INSTRUCTIONS).not.toContain('kuluvan vuoden');
+    expect(DEFAULT_WORKLOG_INSTRUCTIONS).not.toContain('kuluvalla vuodella');
+  });
+
+  it('AC-2: the holiday line gives worked examples for the 31.3. and 1.4. boundaries and January–March', () => {
+    expect(holidayLine).toContain('1.4.2026–31.12.2026 → Lomat 2026');
+    expect(holidayLine).toContain('15.1.2027 ja 31.3.2027 → Lomat 2026');
+    expect(holidayLine).toContain('1.4.2027 → Lomat 2027');
+  });
+
+  it('AC-3: initialize with WORKLOG_INSTRUCTIONS unset returns the season line with get_issues search and other lines unchanged', async () => {
+    vi.stubEnv('WORKLOG_INSTRUCTIONS', undefined);
+    const instructions = await initializeInstructions();
+    expect(instructions).toBe(DEFAULT_WORKLOG_INSTRUCTIONS);
+    const lines = instructions!.split('\n');
+    expect(lines.filter((line) => line !== holidayLine)).toEqual(previousDefaultLines);
+    expect(lines[5]).toBe(holidayLine);
+    expect(holidayLine).toContain('Hae tiketti get_issues-työkalulla hakusanalla "Lomat" ja lomakauden vuodella');
+    expect(holidayLine).toContain('esimerkki: TAIT-269 Lomat 2026');
+    expect(holidayLine).toContain('Älä käytä aina TAIT-269:ää.');
+  });
+
+  it('AC-4: create_worklog still creates leave on any issue, with or without an override, without consulting the guidance', async () => {
+    for (const override of [undefined, 'Kirjaa lomat minne haluat.']) {
+      vi.stubEnv('WORKLOG_INSTRUCTIONS', override);
+      const fetcher = vi.fn(async (url: string | URL | Request) => {
+        const href = String(url);
+        if (href.includes('/rest/api/3/search/jql')) {
+          return new Response(JSON.stringify({ issues: [{ id: '10500', key: 'OTHER-1' }] }), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({
+            tempoWorklogId: 77,
+            issue: { id: 10500 },
+            author: { accountId: 'user-id' },
+            timeSpentSeconds: 27000,
+            startDate: '2027-03-31',
+          }),
+          { status: 200 },
+        );
+      });
+      const handler = createTempoMcpHandler('tempo-token', fetcher as unknown as typeof fetch, {
+        baseUrl: 'https://api.atlassian.com/ex/jira/cloud',
+        accessToken: 'jira-token',
+      });
+      const response = await handler.fetch(
+        new Request('https://example.test/mcp', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 2,
+            method: 'tools/call',
+            params: {
+              name: 'create_worklog',
+              arguments: {
+                issueKey: 'OTHER-1',
+                timeSpentSeconds: 27000,
+                startDate: '2027-03-31',
+                authorAccountId: 'user-id',
+              },
+            },
+          }),
+        }),
+      );
+      expect(response.status).toBe(200);
+      const data = (await response.text())
+        .split('\n')
+        .find((line) => line.startsWith('data: '))
+        ?.slice(6);
+      const payload = JSON.parse(data!) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+      expect(payload.result.isError).not.toBe(true);
+      expect(payload.result.content[0]?.text).toBe('Created Tempo worklog 77 on OTHER-1.');
+      const urls = fetcher.mock.calls.map(([url]) => String(url));
+      expect(urls.some((url) => url.endsWith('/worklogs'))).toBe(true);
+      expect(urls.some((url) => url.includes('/worklogs/user/'))).toBe(false);
+      await handler.close();
+    }
+  });
+
+  it('AC-6: the holiday line tells the client to check season hours with summarize_worklogs and warn over 187,5 h without blocking', () => {
+    expect(holidayLine).toContain('Ennen loman kirjausta tarkista summarize_worklogs-työkalulla');
+    for (const filter of [
+      'issueKeys',
+      'authorAccountId',
+      'get_users',
+      'from = lomakauden 1.4.',
+      'to = seuraavan vuoden 31.3.',
+    ]) {
+      expect(holidayLine).toContain(filter);
+    }
+    expect(holidayLine).toContain('ylittävät yhteensä 187,5 h (5 viikkoa = 25 työpäivää × 7,5 h)');
+    expect(holidayLine).toContain('kerro siitä käyttäjälle ja kysy, kirjataanko silti');
+    expect(holidayLine).toContain('Älä estä kirjausta: jos käyttäjä haluaa, kirjaa loma.');
   });
 });
