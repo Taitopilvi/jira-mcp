@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createTempoMcpHandler } from '../src/server.js';
 
 describe('MCP server', () => {
-  it('AC-1: advertises the seven existing tools followed by the four plan tools over stateless Streamable HTTP', async () => {
+  it('AC-5: advertises the eleven existing tools followed by get_project and get_projects over stateless Streamable HTTP', async () => {
     const handler = createTempoMcpHandler('tempo-token', vi.fn() as unknown as typeof fetch);
     const response = await handler.fetch(
       new Request('https://example.test/mcp', {
@@ -37,6 +37,8 @@ describe('MCP server', () => {
       'create_plan',
       'update_plan',
       'delete_plan',
+      'get_project',
+      'get_projects',
     ]);
     const annotations = Object.fromEntries(payload.result.tools.map(({ name, annotations }) => [name, annotations]));
     expect(annotations.get_plans).toMatchObject({ readOnlyHint: true, idempotentHint: true });
@@ -44,6 +46,9 @@ describe('MCP server', () => {
     expect(annotations.update_plan).toMatchObject({ destructiveHint: true, idempotentHint: true });
     expect(annotations.delete_plan).toMatchObject({ destructiveHint: true, idempotentHint: true });
     expect(annotations.delete_plan).toEqual(annotations.delete_worklog);
+    for (const tool of ['get_project', 'get_projects']) {
+      expect(annotations[tool]).toMatchObject({ readOnlyHint: true, idempotentHint: true, openWorldHint: true });
+    }
     await handler.close();
   });
 });

@@ -419,6 +419,58 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
         },
       );
 
+      server.registerTool(
+        'get_project',
+        {
+          title: 'Get Jira project',
+          description:
+            'Get one Jira project by numeric project ID (for example the planItem.id of a PROJECT plan) or project key, and return its ID, key, name, project type, and lead.',
+          inputSchema: z.object({
+            projectIdOrKey: z
+              .string()
+              .regex(/^(\d+|[A-Za-z][A-Za-z0-9_]*)$/, 'Use a numeric Jira project ID or a project key')
+              .describe('Numeric Jira project ID, for example 10001, or project key, for example APP'),
+          }),
+          annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+        },
+        async ({ projectIdOrKey }) => {
+          try {
+            const project = await jira.getProject(projectIdOrKey);
+            return {
+              content: [{ type: 'text', text: JSON.stringify(project, null, 2) }],
+              structuredContent: { ...project },
+            };
+          } catch (error) {
+            return toolError(error);
+          }
+        },
+      );
+
+      server.registerTool(
+        'get_projects',
+        {
+          title: 'Get Jira projects',
+          description:
+            'List the Jira projects visible to you and return their ID, key, name, project type, and lead, for example to find a project ID for a PROJECT plan.',
+          inputSchema: z.object({
+            limit: z.number().int().min(1).max(100).default(50),
+          }),
+          annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+        },
+        async ({ limit }) => {
+          try {
+            const projects = await jira.getProjects(limit);
+            const result = { projectCount: projects.length, projects };
+            return {
+              content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+              structuredContent: result,
+            };
+          } catch (error) {
+            return toolError(error);
+          }
+        },
+      );
+
       return server;
     },
     { legacy: 'stateless', responseMode: 'json', onerror: (error) => console.error(error) },
