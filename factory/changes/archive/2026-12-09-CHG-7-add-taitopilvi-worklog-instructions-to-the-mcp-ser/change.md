@@ -2,7 +2,7 @@
 id: CHG-7
 title: Add Taitopilvi worklog instructions to the MCP server description
 project: prj_3d7a81bd
-status: Implementing
+status: Archived
 revision: 22
 tier_floor: 1
 capabilities: []

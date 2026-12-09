@@ -43,7 +43,7 @@ The CDK application SHALL provide a regional ACM TLS certificate, API Gateway cu
 - **THEN** the template contains the `.app` certificate with DNS validation targeting the confirmed hosted-zone ID, the custom domain, the alias record in that zone, and the required `.app` outputs, with no lookup context and no claim about live DNS, delegation, or CAA state.
 
 ### Requirement: Runtime configuration and public health
-The deployed Lambda SHALL preserve Node.js 22, arm64, and the existing timeout, memory and source-map settings. It SHALL be configured only with non-secret values: `JIRA_BASE_URL`, `PUBLIC_BASE_URL`, the OAuth table name, the Tempo authorize and token URLs, and the name of the Secrets Manager secret `jira-mcp/oauth`. That secret holds the Atlassian and Tempo OAuth app credentials; the stack imports it by name and never creates or embeds it, and the function may only read it. `GET /health` SHALL return HTTP 200 with JSON status `ok` without credentials and without reading the table or secret. Factory's production smoke command SHALL test `https://jira-mcp.taitopilvi.app/health`.
+The deployed Lambda SHALL preserve Node.js 22, arm64, and the existing timeout, memory and source-map settings. It SHALL be configured only with non-secret values: `JIRA_BASE_URL`, `PUBLIC_BASE_URL`, the OAuth table name, the Tempo authorize and token URLs, the name of the Secrets Manager secret `jira-mcp/oauth`, and, only when `infra/config.ts` gives a value, `WORKLOG_INSTRUCTIONS` with the MCP worklog instructions text. That secret holds the Atlassian and Tempo OAuth app credentials; the stack imports it by name and never creates or embeds it, and the function may only read it. `GET /health` SHALL return HTTP 200 with JSON status `ok` without credentials and without reading the table or secret. Factory's production smoke command SHALL test `https://jira-mcp.taitopilvi.app/health`.
 
 #### Scenario: Public health check
 - **WHEN** an unauthenticated client sends `GET https://jira-mcp.taitopilvi.app/health`
@@ -52,6 +52,14 @@ The deployed Lambda SHALL preserve Node.js 22, arm64, and the existing timeout, 
 #### Scenario: No secrets in configuration
 - **WHEN** the stack and deployment configuration are inspected
 - **THEN** they contain no OAuth client secret, Tempo token, Jira token or user email; OAuth app credentials are referenced only by the secret name.
+
+#### Scenario: No worklog instructions override configured
+- **WHEN** `infra/config.ts` gives no worklog instructions and the stack is synthesised
+- **THEN** the function's environment has no `WORKLOG_INSTRUCTIONS` variable, so the server's built-in default applies.
+
+#### Scenario: Worklog instructions override configured
+- **WHEN** `infra/config.ts` gives a worklog instructions text and the stack is synthesised
+- **THEN** the function's environment has `WORKLOG_INSTRUCTIONS` set to that text.
 
 ### Requirement: Production cost attribution
 Every taggable AWS resource created for the application SHALL carry the cost allocation tag `factory:project` with value `prj_3d7a81bd`.

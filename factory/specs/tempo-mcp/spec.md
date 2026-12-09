@@ -152,3 +152,22 @@ The system SHALL provide read-only `get_project` and `get_projects` tools that c
 #### Scenario: Limited project list
 - **WHEN** a caller invokes `get_projects` with `limit` 10 and more than 10 projects are visible
 - **THEN** exactly 10 projects are returned and no further Jira pages are read
+
+### Requirement: Worklog guidance instructions
+The system SHALL return an `instructions` text in its MCP `initialize` response that tells clients which Jira issue Taitopilvi's internal work categories are logged to. The system SHALL take the text from the environment variable `WORKLOG_INSTRUCTIONS` when it holds non-whitespace content, keeping its UTF-8 characters and newlines, turning literal `\n` sequences into newlines and trimming surrounding whitespace; otherwise it SHALL use a built-in Finnish default text. The default text SHALL cover every category in the agreed mapping: TAIT-205 for Biweekly and recurring meetings (Asiakkuuspalaveri, Retro, Työhyvinvointipalaveri, DOIT-palaveri); TAIT-227 for other and smaller internal meetings, announcements, emails and other non-billable mandatory communication; TAIT-167 for internal systems and computer updates; for annual leave, the current year's "Lomat <vuosi>" issue, which the client finds with the issue search, with TAIT-269 Lomat 2026 given only as an example; TAIT-98 for unpaid leave with a reminder to notify payroll; TAIT-218 for strategy work; TAIT-148 for recruitment; the person's own LAU ticket made by their mentor (project Lähtölaukaisu) for onboarding; the person's own OP ticket (project Opiskelu) for studying; TAIT-138 for sales unless a customer-specific ticket exists; TAIT-194 for marketing; DOIT-238 for Tietotiistai; DOIT-40 for Touhutorstai; TAIT-163 for running the office; and TAIT-105 for travel expenses, receipts and other non-project financial administration. The instructions SHALL be guidance only and SHALL NOT change how any tool validates or creates worklogs.
+
+#### Scenario: Client connects with the default text
+- **WHEN** `WORKLOG_INSTRUCTIONS` is unset or empty and an MCP client sends a valid `initialize` request to `/mcp`
+- **THEN** the response's `result.instructions` is the built-in Finnish default, including the issue keys TAIT-205, TAIT-227, TAIT-167, TAIT-98, TAIT-218, TAIT-148, TAIT-138, TAIT-194, DOIT-238, DOIT-40, TAIT-163 and TAIT-105, the projects Lähtölaukaisu and Opiskelu, and the guidance to find the current year's "Lomat <vuosi>" issue with TAIT-269 as an example.
+
+#### Scenario: Instructions overridden by configuration
+- **WHEN** `WORKLOG_INSTRUCTIONS` holds a multi-line Finnish text, given with real newlines or with literal `\n` sequences, and a client sends `initialize`
+- **THEN** `result.instructions` is that text with newlines and Finnish characters (such as ä and ö) intact, and the built-in default is not sent.
+
+#### Scenario: Holiday issue for the current year
+- **WHEN** a client follows the default instructions to log annual leave
+- **THEN** the instructions tell it to search for the current year's "Lomat <vuosi>" issue rather than always use TAIT-269.
+
+#### Scenario: Tools unchanged
+- **WHEN** a client logs time with `create_worklog` to an issue that is not in the guidance
+- **THEN** the worklog is created as before; the instructions do not restrict the tool.
