@@ -66,7 +66,7 @@ export interface TempoPlan {
 /** Request body of `POST /4/plans` and `PUT /4/plans/{id}` (Tempo `PlanInput`). */
 export interface PlanInput {
   assigneeId: string;
-  assigneeType: 'USER';
+  assigneeType: 'USER' | 'GENERIC';
   planItemId: string;
   planItemType: PlanItemType;
   startDate: string;

@@ -267,3 +267,161 @@ describe('create_plan', () => {
     expect(tempoCalls(fetcher)).toHaveLength(0);
   });
 });
+
+describe('update_plan', () => {
+  const currentPlan = {
+    id: 77,
+    assignee: { id: 'user-id', type: 'USER' },
+    planItem: { id: '10042', type: 'ISSUE' },
+    startDate: '2026-12-14',
+    endDate: '2026-12-18',
+    startTime: '09:00',
+    effortPersistenceType: 'SECONDS_PER_DAY',
+    plannedSecondsPerDay: 14400,
+    includeNonWorkingDays: false,
+    description: 'Implementation',
+    rule: 'NEVER',
+  };
+
+  function planServer(current: Record<string, unknown> = currentPlan) {
+    return mockFetch(
+      tempo('GET', '/plans/77', () => json(current)),
+      (url, init) =>
+        url.pathname === '/4/plans/77' && init.method === 'PUT'
+          ? json({ ...current, id: 77, planItem: { id: bodyOf(init).planItemId, type: bodyOf(init).planItemType } })
+          : undefined,
+      jiraIssues([
+        { id: '10042', key: 'PROJ-42' },
+        { id: '10099', key: 'PROJ-99' },
+      ]),
+    );
+  }
+  const putBody = (fetcher: ReturnType<typeof mockFetch>) =>
+    bodyOf(tempoCalls(fetcher).find(({ init }) => init.method === 'PUT')!.init);
+
+  it('AC-4: reads the plan and PUTs it with untouched fields preserved and supplied fields changed', async () => {
+    const fetcher = planServer();
+
+    const result = await callTool(fetcher, 'update_plan', { planId: 77, endDate: '2026-12-19', secondsPerDay: 7200 });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.content[0]!.text).toBe('Updated Tempo plan 77.');
+    expect(result.structuredContent).toMatchObject({ id: 77, planItem: { id: '10042', key: 'PROJ-42' } });
+    const calls = tempoCalls(fetcher);
+    expect(calls.map(({ init }) => init.method ?? 'GET')).toEqual(['GET', 'PUT']);
+    expect(putBody(fetcher)).toEqual({
+      assigneeId: 'user-id',
+      assigneeType: 'USER',
+      planItemId: '10042',
+      planItemType: 'ISSUE',
+      startDate: '2026-12-14',
+      endDate: '2026-12-19',
+      plannedSeconds: 7200,
+      effortPersistenceType: 'SECONDS_PER_DAY',
+      includeNonWorkingDays: false,
+      description: 'Implementation',
+      startTime: '09:00',
+      rule: 'NEVER',
+    });
+  });
+
+  it('AC-4: preserves the planned time and changes the assignee', async () => {
+    const fetcher = planServer();
+    await callTool(fetcher, 'update_plan', { planId: 77, assigneeAccountId: 'other-user' });
+    expect(putBody(fetcher)).toMatchObject({
+      assigneeId: 'other-user',
+      assigneeType: 'USER',
+      plannedSeconds: 14400,
+      effortPersistenceType: 'SECONDS_PER_DAY',
+      startDate: '2026-12-14',
+      endDate: '2026-12-18',
+    });
+  });
+
+  it('AC-4: preserves total-seconds planning when secondsPerDay is not supplied', async () => {
+    const fetcher = planServer({
+      ...currentPlan,
+      effortPersistenceType: 'TOTAL_SECONDS',
+      plannedSecondsPerDay: undefined,
+      totalPlannedSeconds: 36000,
+    });
+    await callTool(fetcher, 'update_plan', { planId: 77, description: 'Review' });
+    expect(putBody(fetcher)).toMatchObject({
+      plannedSeconds: 36000,
+      effortPersistenceType: 'TOTAL_SECONDS',
+      description: 'Review',
+    });
+  });
+
+  it('AC-4: retargets the plan by issue key', async () => {
+    const fetcher = planServer();
+    const result = await callTool(fetcher, 'update_plan', { planId: 77, issueKey: 'PROJ-99' });
+    expect(putBody(fetcher)).toMatchObject({
+      planItemId: '10099',
+      planItemType: 'ISSUE',
+      description: 'Implementation',
+    });
+    expect(result.structuredContent).toMatchObject({ planItem: { id: '10099', type: 'ISSUE', key: 'PROJ-99' } });
+  });
+
+  it('AC-4: retargets the plan to an explicit PROJECT plan item', async () => {
+    const fetcher = planServer();
+    await callTool(fetcher, 'update_plan', { planId: 77, planItemId: '10000', planItemType: 'PROJECT' });
+    expect(putBody(fetcher)).toMatchObject({ planItemId: '10000', planItemType: 'PROJECT', plannedSeconds: 14400 });
+  });
+
+  it.each([
+    ['no fields to update', { planId: 77 }],
+    [
+      'both an issue key and a plan item',
+      { planId: 77, issueKey: 'PROJ-99', planItemId: '10000', planItemType: 'PROJECT' },
+    ],
+    ['a plan item id without a type', { planId: 77, planItemId: '10000' }],
+    ['a plan item type without an id', { planId: 77, planItemType: 'PROJECT' }],
+  ])('AC-4: rejects %s without calling Tempo', async (_case, args) => {
+    const fetcher = mockFetch();
+    const result = await callTool(fetcher, 'update_plan', args);
+    expect(result.isError).toBe(true);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('AC-6: returns Tempo errors as tool errors', async () => {
+    const fetcher = mockFetch(tempo('GET', '/plans/77', () => new Response('Plan not found', { status: 404 })));
+    const result = await callTool(fetcher, 'update_plan', { planId: 77, description: 'x' });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain('Tempo API returned 404: Plan not found');
+    expect(tempoCalls(fetcher)).toHaveLength(1);
+  });
+});
+
+describe('delete_plan', () => {
+  it('AC-5: sends DELETE /plans/{id} when confirmed and returns planId and deleted', async () => {
+    const fetcher = mockFetch(tempo('DELETE', '/plans/77', () => new Response(null, { status: 204 })));
+
+    const result = await callTool(fetcher, 'delete_plan', { planId: 77, confirm: true });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toEqual({ planId: 77, deleted: true });
+    expect(tempoCalls(fetcher).map(({ url, init }) => `${init.method} ${url.pathname}`)).toEqual([
+      'DELETE /4/plans/77',
+    ]);
+  });
+
+  it.each([
+    ['confirm missing', { planId: 77 }],
+    ['confirm false', { planId: 77, confirm: false }],
+    ['confirm as a string', { planId: 77, confirm: 'true' }],
+  ])('AC-5: rejects deletion with %s without calling Tempo', async (_case, args) => {
+    const fetcher = mockFetch();
+    const result = await callTool(fetcher, 'delete_plan', args);
+    expect(result.isError).toBe(true);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('AC-6: returns Tempo errors as tool errors', async () => {
+    const fetcher = mockFetch(tempo('DELETE', '/plans/77', () => new Response('Plan not found', { status: 404 })));
+    const result = await callTool(fetcher, 'delete_plan', { planId: 77, confirm: true });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain('Tempo API returned 404');
+  });
+});

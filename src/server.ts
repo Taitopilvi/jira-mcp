@@ -2,7 +2,7 @@ import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { JiraClient, type JiraConfig } from './jira-client.js';
 import { summarize } from './summary.js';
-import { TempoClient, type TempoPlan } from './tempo-client.js';
+import { TempoClient, type PlanInput, type TempoPlan } from './tempo-client.js';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 const time = z.string().regex(/^\d{2}:\d{2}:\d{2}$/, 'Use HH:mm:ss');
@@ -355,6 +355,70 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
         },
       );
 
+      server.registerTool(
+        'update_plan',
+        {
+          title: 'Update Tempo plan',
+          description:
+            'Update selected fields of an existing Tempo Planner plan while preserving its other values. Retarget it with issueKey or planItemId + planItemType.',
+          inputSchema: z
+            .object({
+              planId: z.number().int().positive(),
+              ...planTarget,
+              assigneeAccountId: z.string().min(1).optional().describe('Atlassian account ID of the new assignee'),
+              startDate: planFields.startDate.optional(),
+              endDate: planFields.endDate.optional(),
+              secondsPerDay: planFields.secondsPerDay.optional(),
+              includeNonWorkingDays: planFields.includeNonWorkingDays,
+              description: planFields.description,
+            })
+            .refine((input) => Object.keys(input).some((key) => key !== 'planId'), {
+              message: 'Provide at least one field to update',
+            })
+            .refine((input) => hasCompletePlanItemPair(input) && hasSingleTarget(input), { message: targetingMessage })
+            .refine(datesInOrder, { message: '`startDate` must not be after `endDate`' }),
+          annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: true },
+        },
+        async ({ planId, ...changes }) => {
+          try {
+            const current = await tempo.getPlan(planId);
+            const updated = await tempo.updatePlan(planId, await mergePlan(planId, current, changes, jira));
+            const [result] = await enrichPlanIssueKeys([updated], jira);
+            return {
+              content: [{ type: 'text', text: `Updated Tempo plan ${planId}.` }],
+              structuredContent: result!,
+            };
+          } catch (error) {
+            return toolError(error);
+          }
+        },
+      );
+
+      server.registerTool(
+        'delete_plan',
+        {
+          title: 'Delete Tempo plan',
+          description: 'Permanently delete an existing Tempo Planner plan. Requires explicit confirmation.',
+          inputSchema: z.object({
+            planId: z.number().int().positive(),
+            confirm: z.literal(true).describe('Must be true to confirm permanent deletion'),
+          }),
+          annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: true },
+        },
+        async ({ planId }) => {
+          try {
+            await tempo.deletePlan(planId);
+            const result = { planId, deleted: true };
+            return {
+              content: [{ type: 'text', text: `Deleted Tempo plan ${planId}.` }],
+              structuredContent: result,
+            };
+          } catch (error) {
+            return toolError(error);
+          }
+        },
+      );
+
       return server;
     },
     { legacy: 'stateless', responseMode: 'json', onerror: (error) => console.error(error) },
@@ -405,4 +469,58 @@ async function resolvePlanTarget(
   if (issueKey) return { planItemId: await jira.getIssueId(issueKey), planItemType: 'ISSUE' };
   if (planItemId && planItemType) return { planItemId, planItemType };
   return undefined;
+}
+
+interface PlanChanges extends PlanTargetInput {
+  assigneeAccountId?: string;
+  startDate?: string;
+  endDate?: string;
+  secondsPerDay?: number;
+  includeNonWorkingDays?: boolean;
+  description?: string;
+}
+
+/** Builds the full PUT body from the current plan, overriding only the fields the caller supplied. */
+async function mergePlan(
+  planId: number,
+  current: TempoPlan,
+  changes: PlanChanges,
+  jira: JiraClient,
+): Promise<PlanInput> {
+  const currentItemType = current.planItem?.type;
+  const target =
+    (await resolvePlanTarget(changes, jira)) ??
+    (current.planItem?.id !== undefined && (currentItemType === 'ISSUE' || currentItemType === 'PROJECT')
+      ? { planItemId: String(current.planItem.id), planItemType: currentItemType }
+      : undefined);
+  if (!target) throw new Error(`Tempo plan ${planId} has no supported plan item (ISSUE or PROJECT)`);
+
+  const assigneeId = changes.assigneeAccountId ?? current.assignee?.id;
+  if (!assigneeId) throw new Error(`Tempo plan ${planId} has no assignee`);
+  const assigneeType = changes.assigneeAccountId || current.assignee?.type !== 'GENERIC' ? 'USER' : 'GENERIC';
+
+  let effort: Pick<PlanInput, 'plannedSeconds' | 'effortPersistenceType'>;
+  if (changes.secondsPerDay !== undefined) {
+    effort = { plannedSeconds: changes.secondsPerDay, effortPersistenceType: 'SECONDS_PER_DAY' };
+  } else if (current.effortPersistenceType === 'TOTAL_SECONDS' && current.totalPlannedSeconds !== undefined) {
+    effort = { plannedSeconds: current.totalPlannedSeconds, effortPersistenceType: 'TOTAL_SECONDS' };
+  } else if (current.plannedSecondsPerDay !== undefined) {
+    effort = { plannedSeconds: current.plannedSecondsPerDay, effortPersistenceType: 'SECONDS_PER_DAY' };
+  } else {
+    throw new Error(`Tempo plan ${planId} has no planned time`);
+  }
+
+  return {
+    assigneeId,
+    assigneeType,
+    ...target,
+    startDate: changes.startDate ?? current.startDate,
+    endDate: changes.endDate ?? current.endDate,
+    ...effort,
+    includeNonWorkingDays: changes.includeNonWorkingDays ?? current.includeNonWorkingDays,
+    description: changes.description ?? current.description,
+    startTime: current.startTime,
+    rule: current.rule,
+    recurrenceEndDate: current.recurrenceEndDate,
+  };
 }
