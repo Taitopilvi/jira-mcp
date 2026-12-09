@@ -21,6 +21,35 @@ export interface JiraIssue {
   summary: string;
 }
 
+export interface JiraProject {
+  id: string;
+  key: string;
+  name: string;
+  projectTypeKey: string;
+  lead?: { accountId: string; displayName: string };
+}
+
+interface JiraProjectPayload {
+  id: string | number;
+  key: string;
+  name: string;
+  projectTypeKey?: string;
+  lead?: { accountId?: string; displayName?: string };
+}
+
+function toProject(payload: JiraProjectPayload): JiraProject {
+  const project: JiraProject = {
+    id: String(payload.id),
+    key: payload.key,
+    name: payload.name,
+    projectTypeKey: payload.projectTypeKey ?? '',
+  };
+  if (payload.lead?.accountId) {
+    project.lead = { accountId: payload.lead.accountId, displayName: payload.lead.displayName ?? '' };
+  }
+  return project;
+}
+
 interface IssuePickerResponse {
   sections?: Array<{
     issues?: Array<{ id: string | number; key: string; summary?: string; summaryText?: string }>;
@@ -138,6 +167,55 @@ export class JiraClient {
     const issue = issues.find((candidate) => candidate.key.toUpperCase() === issueKey.toUpperCase());
     if (!issue) throw new Error(`Jira issue ${issueKey} was not found or is not visible to your Jira account`);
     return issue.id;
+  }
+
+  async getProject(idOrKey: string): Promise<JiraProject> {
+    const { baseUrl, accessToken } = this.requireConfig('Jira project lookup');
+    const response = await this.fetcher(`${baseUrl}/rest/api/3/project/${encodeURIComponent(idOrKey)}`, {
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (response.status === 404) {
+      throw new Error(`Jira project ${idOrKey} was not found or is not visible to your Jira account`);
+    }
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 1000);
+      throw new Error(`Jira API returned ${response.status}: ${detail}`);
+    }
+    return toProject((await response.json()) as JiraProjectPayload);
+  }
+
+  async getProjects(limit = 50): Promise<JiraProject[]> {
+    const { baseUrl, accessToken } = this.requireConfig('Jira project lookup');
+    const projects: JiraProject[] = [];
+    let startAt = 0;
+    while (projects.length < limit) {
+      const params = new URLSearchParams({
+        startAt: String(startAt),
+        maxResults: String(Math.min(100, limit - projects.length)),
+        expand: 'lead',
+      });
+      const response = await this.fetcher(`${baseUrl}/rest/api/3/project/search?${params}`, {
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok) {
+        const detail = (await response.text()).slice(0, 1000);
+        throw new Error(`Jira API returned ${response.status}: ${detail}`);
+      }
+      const page = (await response.json()) as { values?: JiraProjectPayload[]; isLast?: boolean };
+      const values = page.values ?? [];
+      projects.push(...values.map(toProject));
+      if (page.isLast !== false || values.length === 0) break;
+      startAt += values.length;
+    }
+    return projects.slice(0, limit);
   }
 
   private async searchByJql(jql: string, maxResults: number): Promise<Array<{ id: string; key: string }>> {
