@@ -73,8 +73,17 @@ describe('README', () => {
     for (const tool of ['get_plans', 'create_plan', 'update_plan', 'delete_plan']) {
       expect(readme).toContain(`\`${tool}\``);
     }
-    expect(readme).toContain('exposes eleven tools');
     expect(readme).toContain('Tempo Planner permission to view and manage plans');
     expect(readme).toContain('`confirm: true`');
+  });
+
+  it('AC-9: documents the project tools, the PROJECT plan item enrichment and the thirteen tools', () => {
+    for (const tool of ['get_project', 'get_projects']) {
+      expect(readme).toContain(`\`${tool}\``);
+    }
+    expect(readme).toContain('exposes thirteen tools');
+    expect(readme).not.toContain('exposes eleven tools');
+    expect(readme).toContain('show the Jira project key and name next to the ID of `PROJECT` plan items');
+    expect(readme).toContain('`projectIdOrKey`');
   });
 });

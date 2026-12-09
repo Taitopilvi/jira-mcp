@@ -1,6 +1,6 @@
 # Tempo MCP
 
-A serverless MCP server for Tempo Timesheets and Tempo Planner with OAuth sign-in. It runs on AWS Lambda behind API Gateway and exposes eleven tools:
+A serverless MCP server for Tempo Timesheets and Tempo Planner with OAuth sign-in. It runs on AWS Lambda behind API Gateway and exposes thirteen tools:
 
 - `get_issues` searches Jira by issue key or summary and returns issue ID/key mappings.
 - `get_users` searches Jira users and returns display-name/email-to-account-ID mappings.
@@ -13,6 +13,10 @@ A serverless MCP server for Tempo Timesheets and Tempo Planner with OAuth sign-i
 - `create_plan` creates a plan for an `assigneeAccountId` with `startDate`, `endDate` and `secondsPerDay`, plus optional `includeNonWorkingDays` and `description`. Target either a Jira issue with `issueKey` (resolved to its issue ID, plan item type `ISSUE`) or another Tempo plan item with both `planItemId` and `planItemType` (for example a Jira project ID with `PROJECT`). Supplying both, neither, or only half of the pair is rejected.
 - `update_plan` updates selected fields of an existing plan by `planId`, preserving the rest; it can also change the assignee or retarget the plan with the same targeting rules.
 - `delete_plan` permanently deletes a plan by `planId` and requires `confirm: true`.
+- `get_project` looks up one Jira project by `projectIdOrKey`, either a numeric project ID (for example the `planItem.id` of a `PROJECT` plan) or a project key such as `APP`, and returns its ID, key, name, project type and lead. An unknown project, or one not visible to your Jira account, returns a tool error.
+- `get_projects` lists the Jira projects visible to you (up to `limit`, 1–100, default 50) with the same fields and the project count, for example to find the project ID for `planItemId` + `planItemType: PROJECT`.
+
+The plan tools (`get_plans`, `create_plan` and `update_plan`) show the Jira project key and name next to the ID of `PROJECT` plan items. Each distinct project is looked up once per call; if a lookup fails, the plan is still returned with the project ID only.
 
 The plan tools need Tempo Planner access: the Tempo OAuth app (see [OAuth apps and secret](#oauth-apps-and-secret)) and the signed-in user must have the Tempo Planner permission to view and manage plans (shown in Tempo settings as the Plans/Planner view and manage permission; confirm the exact name for this Tempo installation). Without it, the plan tools return Tempo's authorization error as a tool error.
 
