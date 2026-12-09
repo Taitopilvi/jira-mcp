@@ -2,7 +2,7 @@ import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { JiraClient, type JiraConfig } from './jira-client.js';
 import { summarize } from './summary.js';
-import { TempoClient } from './tempo-client.js';
+import { TempoClient, type TempoPlan } from './tempo-client.js';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 const time = z.string().regex(/^\d{2}:\d{2}:\d{2}$/, 'Use HH:mm:ss');
@@ -245,6 +245,41 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
         },
       );
 
+      server.registerTool(
+        'get_plans',
+        {
+          title: 'Get Tempo plans',
+          description:
+            'Fetch Tempo Planner plans (time allocated to people on Jira issues or other plan items such as projects), optionally filtered by date range and assignee.',
+          inputSchema: z
+            .object({
+              from: date.optional().describe('Only plans ending on or after this date'),
+              to: date.optional().describe('Only plans starting on or before this date'),
+              assigneeAccountId: z.string().min(1).optional().describe('Atlassian account ID of the plan assignee'),
+            })
+            .refine(({ from, to }) => !from || !to || from <= to, { message: '`from` must not be after `to`' }),
+          annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+        },
+        async (filters) => {
+          try {
+            const plans = await enrichPlanIssueKeys(await tempo.listPlans(filters), jira);
+            const result = {
+              from: filters.from ?? null,
+              to: filters.to ?? null,
+              assigneeAccountId: filters.assigneeAccountId ?? null,
+              planCount: plans.length,
+              plans,
+            };
+            return {
+              content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+              structuredContent: result,
+            };
+          } catch (error) {
+            return toolError(error);
+          }
+        },
+      );
+
       return server;
     },
     { legacy: 'stateless', responseMode: 'json', onerror: (error) => console.error(error) },
@@ -272,5 +307,17 @@ async function enrichIssueKeys<T extends { issue?: { id?: string | number; key?:
     if (!worklog.issue?.id || worklog.issue.key) return worklog;
     const key = keys.get(String(worklog.issue.id));
     return key ? { ...worklog, issue: { ...worklog.issue, key } } : worklog;
+  });
+}
+
+async function enrichPlanIssueKeys(plans: TempoPlan[], jira: JiraClient): Promise<TempoPlan[]> {
+  const isUnkeyedIssue = (plan: TempoPlan) =>
+    plan.planItem?.type === 'ISSUE' && plan.planItem.id !== undefined && !plan.planItem.key;
+  const issueIds = [...new Set(plans.filter(isUnkeyedIssue).map((plan) => String(plan.planItem!.id)))];
+  const keys = await jira.getIssueKeys(issueIds);
+  return plans.map((plan) => {
+    if (!isUnkeyedIssue(plan)) return plan;
+    const key = keys.get(String(plan.planItem!.id));
+    return key ? { ...plan, planItem: { ...plan.planItem!, key } } : plan;
   });
 }
