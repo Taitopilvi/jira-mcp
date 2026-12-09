@@ -5,9 +5,12 @@ import {
   HOSTED_ZONE_ID,
   HOSTED_ZONE_NAME,
   JIRA_BASE_URL,
+  OAUTH_SECRET_NAME,
   PROJECT_TAG_KEY,
   PROJECT_TAG_VALUE,
   STACK_NAME,
+  TEMPO_AUTHORIZE_URL,
+  TEMPO_TOKEN_URL,
 } from './config.js';
 import { JiraMcpStack } from './stack.js';
 
@@ -18,6 +21,9 @@ export function buildApp(props: AppProps = {}): { app: App; stack: JiraMcpStack 
   const stack = new JiraMcpStack(app, STACK_NAME, {
     description: 'Jira/Tempo MCP server (Factory managed)',
     jiraBaseUrl: JIRA_BASE_URL,
+    oauthSecretName: OAUTH_SECRET_NAME,
+    tempoAuthorizeUrl: TEMPO_AUTHORIZE_URL,
+    tempoTokenUrl: TEMPO_TOKEN_URL,
     domainName: DOMAIN_NAME,
     hostedZoneId: HOSTED_ZONE_ID,
     hostedZoneName: HOSTED_ZONE_NAME,

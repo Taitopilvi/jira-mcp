@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 const readme = readFileSync(join(resolve(import.meta.dirname, '..'), 'README.md'), 'utf8');
 
 describe('README', () => {
-  it('AC-5: documents the corrected jira-mcp.taitopilvi.app endpoint, unchanged tools and credential headers', () => {
+  it('AC-5: documents the corrected jira-mcp.taitopilvi.app endpoint and unchanged tools', () => {
     expect(readme).toContain('https://jira-mcp.taitopilvi.app/mcp');
     expect(readme).toContain('https://jira-mcp.taitopilvi.app/health');
     for (const tool of [
@@ -19,7 +19,26 @@ describe('README', () => {
     ]) {
       expect(readme).toContain(`\`${tool}\``);
     }
-    for (const header of ['X-Tempo-Token', 'X-Jira-Email', 'X-Jira-Token']) expect(readme).toContain(header);
+  });
+
+  it('CHG-4 AC-7: documents URL-only client setup, the sign-in flow and the removed headers', () => {
+    expect(readme).toContain('"url": "https://jira-mcp.taitopilvi.app/mcp"');
+    expect(readme).not.toContain('"headers"');
+    expect(readme).not.toContain('YOUR_TEMPO_API_TOKEN');
+    expect(readme).toContain('/.well-known/oauth-protected-resource/mcp');
+    expect(readme).toContain('S256 PKCE');
+    expect(readme).toMatch(/`X-Tempo-Token`, `X-Jira-Email` and `X-Jira-Token` headers are no longer accepted/);
+  });
+
+  it('CHG-4 AC-7: documents the OAuth app registrations, callback URLs, scopes and secret', () => {
+    expect(readme).toContain('https://jira-mcp.taitopilvi.app/oauth/callback/atlassian');
+    expect(readme).toContain('https://jira-mcp.taitopilvi.app/oauth/callback/tempo');
+    expect(readme).toContain('`read:jira-user` and `read:jira-work`');
+    expect(readme).toContain('named `jira-mcp/oauth`');
+    for (const key of ['atlassianClientId', 'atlassianClientSecret', 'tempoClientId', 'tempoClientSecret']) {
+      expect(readme).toContain(`"${key}"`);
+    }
+    expect(readme).toContain('only as SHA-256 hashes');
   });
 
   it('AC-5: documents the CDK/Factory release, DNS inputs and the unmanaged old SAM endpoint', () => {

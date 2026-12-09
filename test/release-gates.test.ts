@@ -39,11 +39,18 @@ describe('external release gates (manual checks)', () => {
     expect(readme).toContain('The custom domain is not replaced with the default execute-api URL');
   });
 
-  it('AC-8: the release smoke test targets the corrected /health within 300 seconds and /mcp is documented with credential headers', () => {
+  it('AC-8: the release smoke test targets the corrected /health within 300 seconds and /mcp is documented', () => {
     expect(deployYaml).toContain(`curl -fsS -o /dev/null https://${DOMAIN_NAME}/health`);
     expect(deployYaml).toMatch(/smoke_timeout_seconds:\s*300\b/);
     expect(readme).toContain(`https://${DOMAIN_NAME}/mcp`);
-    for (const header of ['X-Tempo-Token', 'X-Jira-Email', 'X-Jira-Token']) expect(readme).toContain(header);
     expect(readme).toContain('The release itself is still the end-to-end check');
+  });
+
+  it('CHG-4 AC-8: documents the OAuth app and secret prerequisites that the release depends on', () => {
+    expect(readme).toContain('### OAuth apps and secret');
+    expect(readme).toContain(
+      'Without the apps and the secret, the endpoint deploys and `/health` passes, but sign-in fails',
+    );
+    expect(readme).toContain('Confirm them for this Tempo installation');
   });
 });

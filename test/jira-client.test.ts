@@ -15,8 +15,7 @@ describe('JiraClient', () => {
     const client = new JiraClient(
       {
         baseUrl: 'https://example.atlassian.net/',
-        email: 'service@example.com',
-        apiToken: 'token',
+        accessToken: 'user-access-token',
       },
       fetcher,
     );
@@ -27,11 +26,11 @@ describe('JiraClient', () => {
     expect(fetcher.mock.calls[0]?.[0]).toBe(
       'https://example.atlassian.net/rest/api/3/users/search?startAt=0&maxResults=1000',
     );
-    expect(fetcher.mock.calls[0]?.[1]?.headers).toMatchObject({ authorization: expect.stringMatching(/^Basic /) });
+    expect(fetcher.mock.calls[0]?.[1]?.headers).toMatchObject({ authorization: 'Bearer user-access-token' });
   });
 
-  it('AC-4: explains missing Jira configuration', async () => {
-    await expect(new JiraClient({}).getUsers()).rejects.toThrow('JiraBaseUrl');
+  it('AC-4: explains a missing Atlassian sign-in', async () => {
+    await expect(new JiraClient({}).getUsers()).rejects.toThrow('signed-in Atlassian account');
   });
 
   it('AC-4: searches and deduplicates issue picker results', async () => {
@@ -51,7 +50,7 @@ describe('JiraClient', () => {
         { status: 200 },
       ),
     );
-    const client = new JiraClient({ baseUrl: 'https://jira.example', email: 'a@b.c', apiToken: 'token' }, fetcher);
+    const client = new JiraClient({ baseUrl: 'https://jira.example', accessToken: 'token' }, fetcher);
 
     await expect(client.getIssues('search', 10, 'APP')).resolves.toEqual([
       { id: '101', key: 'APP-1', summary: 'Build search' },
@@ -72,7 +71,7 @@ describe('JiraClient', () => {
         { status: 200 },
       ),
     );
-    const client = new JiraClient({ baseUrl: 'https://jira.example', email: 'a@b.c', apiToken: 'token' }, fetcher);
+    const client = new JiraClient({ baseUrl: 'https://jira.example', accessToken: 'token' }, fetcher);
 
     const result = await client.getIssueKeys(['101', '102']);
 
@@ -93,7 +92,7 @@ describe('JiraClient', () => {
         { status: 200 },
       ),
     );
-    const client = new JiraClient({ baseUrl: 'https://jira.example', email: 'a@b.c', apiToken: 'token' }, fetcher);
+    const client = new JiraClient({ baseUrl: 'https://jira.example', accessToken: 'token' }, fetcher);
 
     await expect(client.getIssueId('SOM-2')).resolves.toBe('10042');
     expect(JSON.parse(fetcher.mock.calls[0]?.[1]?.body as string)).toMatchObject({
