@@ -46,7 +46,7 @@ export interface TempoPlan {
   self?: string;
   id: number;
   assignee?: { self?: string; id?: string; type?: string };
-  planItem?: { self?: string; id?: string | number; type?: string; key?: string };
+  planItem?: { self?: string; id?: string | number; type?: string; key?: string; name?: string };
   startDate: string;
   endDate: string;
   startTime?: string;

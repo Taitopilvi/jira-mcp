@@ -506,10 +506,25 @@ async function enrichPlanIssueKeys(plans: TempoPlan[], jira: JiraClient): Promis
     plan.planItem?.type === 'ISSUE' && plan.planItem.id !== undefined && !plan.planItem.key;
   const issueIds = [...new Set(plans.filter(isUnkeyedIssue).map((plan) => String(plan.planItem!.id)))];
   const keys = await jira.getIssueKeys(issueIds);
-  return plans.map((plan) => {
+  const keyed = plans.map((plan) => {
     if (!isUnkeyedIssue(plan)) return plan;
     const key = keys.get(String(plan.planItem!.id));
     return key ? { ...plan, planItem: { ...plan.planItem!, key } } : plan;
+  });
+  return enrichPlanProjects(keyed, jira);
+}
+
+/** Adds the Jira project key and name to `PROJECT` plan items; a failed lookup leaves the item unchanged. */
+async function enrichPlanProjects(plans: TempoPlan[], jira: JiraClient): Promise<TempoPlan[]> {
+  const isProject = (plan: TempoPlan) => plan.planItem?.type === 'PROJECT' && plan.planItem.id !== undefined;
+  const projectIds = [...new Set(plans.filter(isProject).map((plan) => String(plan.planItem!.id)))];
+  const projects = new Map(
+    await Promise.all(projectIds.map(async (id) => [id, await jira.getProject(id).catch(() => undefined)] as const)),
+  );
+  return plans.map((plan) => {
+    if (!isProject(plan)) return plan;
+    const project = projects.get(String(plan.planItem!.id));
+    return project ? { ...plan, planItem: { ...plan.planItem!, key: project.key, name: project.name } } : plan;
   });
 }
 
