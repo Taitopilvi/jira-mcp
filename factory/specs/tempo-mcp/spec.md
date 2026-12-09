@@ -79,3 +79,41 @@ The system SHALL act as an OAuth 2.1 authorization server for MCP clients. It SH
 #### Scenario: Upstream access revoked
 - **WHEN** Atlassian or Tempo refuses to refresh a user's upstream token
 - **THEN** the user's grant is deleted and the next MCP request returns 401 so the client signs in again.
+
+### Requirement: Tempo plan retrieval
+The system SHALL provide a read-only `get_plans` tool that lists Tempo plans with an optional `from`/`to` date range (YYYY-MM-DD) and an optional `assigneeAccountId` filter, reads all Tempo result pages, and returns the plans with Jira issue keys added to issue plan items where available.
+
+#### Scenario: Plans without a date range
+- **WHEN** a caller invokes `get_plans` with no arguments
+- **THEN** the system requests Tempo plans without date filters, follows every `metadata.next` page, and returns all plans
+
+#### Scenario: Filtered plans
+- **WHEN** a caller invokes `get_plans` with `from`, `to` and `assigneeAccountId`
+- **THEN** the filters are passed to Tempo and only the matching plans are returned, with issue plan items enriched with their Jira keys
+
+### Requirement: Tempo plan management
+The system SHALL provide `create_plan`, `update_plan` and `delete_plan`. A plan SHALL be targeted either by a Jira issue key, which is resolved to the Jira issue id with plan item type `ISSUE`, or by an explicit Tempo plan item id plus plan item type, and the system SHALL reject requests that supply both or neither (for creation) or only half of the explicit pair. Creation SHALL require `assigneeAccountId`, `startDate`, `endDate` and `secondsPerDay`, and accept optional `includeNonWorkingDays` and `description`. Update SHALL preserve existing values for fields not supplied by the caller. Deletion SHALL require `confirm: true`. Tempo and Jira errors SHALL be returned as MCP tool errors.
+
+#### Scenario: Create a plan for a Jira issue
+- **WHEN** a caller supplies an issue key, assignee account id, start and end dates and seconds per day to `create_plan`
+- **THEN** the system resolves the Jira issue id, creates the Tempo plan with plan item type `ISSUE`, and returns the created plan with its id
+
+#### Scenario: Create a plan for a non-issue plan item
+- **WHEN** a caller supplies `planItemId` and `planItemType` `PROJECT` instead of an issue key
+- **THEN** the system creates the Tempo plan for that plan item without a Jira lookup
+
+#### Scenario: Conflicting targeting
+- **WHEN** a caller supplies both an issue key and a plan item id, or a plan item id without a type
+- **THEN** the request is rejected and no Tempo request is made
+
+#### Scenario: Update selected plan fields
+- **WHEN** a caller invokes `update_plan` with a plan id and fewer than all fields
+- **THEN** the current plan is read from Tempo and its other values are preserved in the update
+
+#### Scenario: Delete without confirmation
+- **WHEN** `delete_plan` is called without the literal `confirm: true`
+- **THEN** the request is rejected and no Tempo deletion is made
+
+#### Scenario: Tempo error
+- **WHEN** Tempo responds with an error to a plan request
+- **THEN** the tool returns a result with `isError: true` and the error message
