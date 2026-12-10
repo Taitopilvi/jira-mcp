@@ -154,20 +154,40 @@ The system SHALL provide read-only `get_project` and `get_projects` tools that c
 - **THEN** exactly 10 projects are returned and no further Jira pages are read
 
 ### Requirement: Worklog guidance instructions
-The system SHALL return an `instructions` text in its MCP `initialize` response that tells clients which Jira issue Taitopilvi's internal work categories are logged to. The system SHALL take the text from the environment variable `WORKLOG_INSTRUCTIONS` when it holds non-whitespace content, keeping its UTF-8 characters and newlines, turning literal `\n` sequences into newlines and trimming surrounding whitespace; otherwise it SHALL use a built-in Finnish default text. The default text SHALL cover every category in the agreed mapping: TAIT-205 for Biweekly and recurring meetings (Asiakkuuspalaveri, Retro, Työhyvinvointipalaveri, DOIT-palaveri); TAIT-227 for other and smaller internal meetings, announcements, emails and other non-billable mandatory communication; TAIT-167 for internal systems and computer updates; for annual leave, the current year's "Lomat <vuosi>" issue, which the client finds with the issue search, with TAIT-269 Lomat 2026 given only as an example; TAIT-98 for unpaid leave with a reminder to notify payroll; TAIT-218 for strategy work; TAIT-148 for recruitment; the person's own LAU ticket made by their mentor (project Lähtölaukaisu) for onboarding; the person's own OP ticket (project Opiskelu) for studying; TAIT-138 for sales unless a customer-specific ticket exists; TAIT-194 for marketing; DOIT-238 for Tietotiistai; DOIT-40 for Touhutorstai; TAIT-163 for running the office; and TAIT-105 for travel expenses, receipts and other non-project financial administration. The instructions SHALL be guidance only and SHALL NOT change how any tool validates or creates worklogs.
+The system SHALL return an `instructions` text in its MCP `initialize` response that tells clients which Jira issue Taitopilvi's internal work categories are logged to. The system SHALL take the text from the environment variable `WORKLOG_INSTRUCTIONS` when it holds non-whitespace content, keeping its UTF-8 characters and newlines, turning literal `\n` sequences into newlines and trimming surrounding whitespace; otherwise it SHALL use a built-in Finnish default text. The default text SHALL cover every category in the agreed mapping: TAIT-205 for Biweekly and recurring meetings (Asiakkuuspalaveri, Retro, Työhyvinvointipalaveri, DOIT-palaveri); TAIT-227 for other and smaller internal meetings, announcements, emails and other non-billable mandatory communication; TAIT-167 for internal systems and computer updates; for annual leave, the "Lomat <vuosi>" issue of the vacation season (lomakausi, 1 April to 31 March) that the leave day belongs to, where the season year is the leave day's year for April–December and the previous year for January–March, which the client finds with the issue search, with worked examples including 31.3. and 1.4. and TAIT-269 Lomat 2026 given only as an example; TAIT-98 for unpaid leave with a reminder to notify payroll; TAIT-218 for strategy work; TAIT-148 for recruitment; the person's own LAU ticket made by their mentor (project Lähtölaukaisu) for onboarding; the person's own OP ticket (project Opiskelu) for studying; TAIT-138 for sales unless a customer-specific ticket exists; TAIT-194 for marketing; DOIT-238 for Tietotiistai; DOIT-40 for Touhutorstai; TAIT-163 for running the office; and TAIT-105 for travel expenses, receipts and other non-project financial administration. For annual leave, the default text SHALL also tell the client, before logging, to total the person's own hours already logged on that season's issue over the season with the `summarize_worklogs` tool, and, when those hours plus the new hours exceed 187,5 h (5 weeks of 25 working days × 7,5 h), to tell the person and still log the leave if they want, never refusing it. The instructions SHALL be guidance only and SHALL NOT change how any tool validates or creates worklogs.
 
 #### Scenario: Client connects with the default text
 - **WHEN** `WORKLOG_INSTRUCTIONS` is unset or empty and an MCP client sends a valid `initialize` request to `/mcp`
-- **THEN** the response's `result.instructions` is the built-in Finnish default, including the issue keys TAIT-205, TAIT-227, TAIT-167, TAIT-98, TAIT-218, TAIT-148, TAIT-138, TAIT-194, DOIT-238, DOIT-40, TAIT-163 and TAIT-105, the projects Lähtölaukaisu and Opiskelu, and the guidance to find the current year's "Lomat <vuosi>" issue with TAIT-269 as an example.
+- **THEN** the response's `result.instructions` is the built-in Finnish default, including the issue keys TAIT-205, TAIT-227, TAIT-167, TAIT-98, TAIT-218, TAIT-148, TAIT-138, TAIT-194, DOIT-238, DOIT-40, TAIT-163 and TAIT-105, the projects Lähtölaukaisu and Opiskelu, the guidance to find the vacation season's "Lomat <vuosi>" issue with TAIT-269 as an example, and the 187,5 h (5 viikkoa) warning.
 
 #### Scenario: Instructions overridden by configuration
 - **WHEN** `WORKLOG_INSTRUCTIONS` holds a multi-line Finnish text, given with real newlines or with literal `\n` sequences, and a client sends `initialize`
 - **THEN** `result.instructions` is that text with newlines and Finnish characters (such as ä and ö) intact, and the built-in default is not sent.
 
-#### Scenario: Holiday issue for the current year
-- **WHEN** a client follows the default instructions to log annual leave
-- **THEN** the instructions tell it to search for the current year's "Lomat <vuosi>" issue rather than always use TAIT-269.
+#### Scenario: Leave in April–December
+- **WHEN** a client follows the default instructions to log annual leave taken on 1.4.2026 or 31.12.2026
+- **THEN** the instructions direct it to the "Lomat 2026" issue.
+
+#### Scenario: Leave in January–March
+- **WHEN** a client follows the default instructions to log annual leave taken on 15.1.2027 or on any day 1.3.–31.3.2027
+- **THEN** the instructions direct it to the "Lomat 2026" issue, not "Lomat 2027".
+
+#### Scenario: New season starts on 1 April
+- **WHEN** a client follows the default instructions to log annual leave taken on 1.4.2027
+- **THEN** the instructions direct it to the "Lomat 2027" issue.
+
+#### Scenario: Season follows the leave day
+- **WHEN** a client follows the default instructions to log, in April 2027, leave taken on 31.3.2027
+- **THEN** the instructions direct it to the "Lomat 2026" issue, because the leave day decides the season.
+
+#### Scenario: Leave over 5 weeks in the season
+- **WHEN** a client follows the default instructions to log 7,5 h of leave on "Lomat 2026" for a person who already has 187,5 h logged on that issue between 1.4.2026 and 31.3.2027
+- **THEN** the instructions direct it to tell the person that the season's leave would exceed 187,5 h (5 weeks), and when the person still wants it, the worklog is created with `create_worklog` as usual.
+
+#### Scenario: Leave at or under 5 weeks in the season
+- **WHEN** a client follows the default instructions to log leave so that the person's total on the season's issue, existing plus new, is at most 187,5 h
+- **THEN** the instructions give no warning and the client logs the leave.
 
 #### Scenario: Tools unchanged
-- **WHEN** a client logs time with `create_worklog` to an issue that is not in the guidance
+- **WHEN** a client logs time with `create_worklog` to an issue that is not in the guidance, or logs leave that takes a season's total over 187,5 h
 - **THEN** the worklog is created as before; the instructions do not restrict the tool.

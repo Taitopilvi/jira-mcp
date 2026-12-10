@@ -2,7 +2,7 @@
 id: CHG-8
 title: Log vacation hours to the current vacation season's ticket
 project: prj_3d7a81bd
-status: Implementing
+status: Archived
 revision: 24
 tier_floor: 1
 capabilities: []
