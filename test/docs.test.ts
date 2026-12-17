@@ -5,6 +5,12 @@ import { describe, expect, it } from 'vitest';
 const readme = readFileSync(join(resolve(import.meta.dirname, '..'), 'README.md'), 'utf8');
 
 describe('README', () => {
+  it('CHG-9 AC-5: names the index page under Endpoint', () => {
+    const endpoint = readme.slice(readme.indexOf('## Endpoint'), readme.indexOf('### Connecting a client'));
+    expect(endpoint).toContain('`https://jira-mcp.taitopilvi.app/`');
+    expect(endpoint).toMatch(/Index page/);
+  });
+
   it('AC-5: documents the corrected jira-mcp.taitopilvi.app endpoint and unchanged tools', () => {
     expect(readme).toContain('https://jira-mcp.taitopilvi.app/mcp');
     expect(readme).toContain('https://jira-mcp.taitopilvi.app/health');

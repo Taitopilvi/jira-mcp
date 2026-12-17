@@ -9,6 +9,7 @@ import {
   type OAuthTokenVerifier,
   oauthMetadataResponse,
 } from '@modelcontextprotocol/server';
+import { escapeHtml, htmlPage } from './html.js';
 import type { OAuthStore } from './oauth-store.js';
 import {
   atlassianAuthorizeUrl,
@@ -321,7 +322,7 @@ export class OAuthServer {
     };
     await this.options.store.put(`flow#${flow.flowId}`, flow, flow.expiresAt);
     return htmlPage(200, 'Sign in to Jira and Tempo', consentBody(client, redirectUri, flow.flowId), {
-      'set-cookie': flowCookie(flow.flowId, FLOW_TTL),
+      headers: { 'set-cookie': flowCookie(flow.flowId, FLOW_TTL) },
     });
   }
 
@@ -633,32 +634,6 @@ function consentBody(client: ClientRecord, redirectUri: string, flowId: string):
     </form>`;
 }
 
-/** `body` is trusted HTML; use {@link messagePage} for plain text. */
-function htmlPage(status: number, title: string, body: string, headers: Record<string, string> = {}): Response {
-  const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)}</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:3rem auto;padding:0 1rem}button{font:inherit;padding:.5rem 1rem;margin-right:.5rem}</style>
-</head><body><h1>${escapeHtml(title)}</h1>${body}</body></html>`;
-  return new Response(html, {
-    status,
-    headers: {
-      'content-type': 'text/html; charset=utf-8',
-      'cache-control': 'no-store',
-      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
-      'x-frame-options': 'DENY',
-      ...headers,
-    },
-  });
-}
-
 function messagePage(status: number, title: string, message: string, headers: Record<string, string> = {}): Response {
-  return htmlPage(status, title, `<p>${escapeHtml(message)}</p>`, headers);
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!,
-  );
+  return htmlPage(status, title, `<p>${escapeHtml(message)}</p>`, { headers });
 }

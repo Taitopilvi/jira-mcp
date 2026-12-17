@@ -63,6 +63,15 @@ describe('JiraMcpStack', () => {
     });
   });
 
+  it('CHG-9 AC-4: routes GET / to the function and keeps the existing routes', () => {
+    const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')) as Resource[];
+    const root = routes.find((route) => route.Properties?.RouteKey === 'GET /');
+    const mcp = routes.find((route) => route.Properties?.RouteKey === 'ANY /mcp');
+    expect(root).toBeDefined();
+    expect(root?.Properties?.Target).toEqual(mcp?.Properties?.Target);
+    expect(routes).toHaveLength(12);
+  });
+
   it('CHG-4 AC-6: exposes /mcp, /health and the OAuth endpoints with bearer-token CORS', () => {
     template.resourceCountIs('AWS::ApiGatewayV2::Api', 1);
     template.hasResourceProperties('AWS::ApiGatewayV2::Api', {
@@ -79,6 +88,7 @@ describe('JiraMcpStack', () => {
       .toSorted();
     expect(routeKeys).toEqual([
       'ANY /mcp',
+      'GET /',
       'GET /.well-known/oauth-authorization-server',
       'GET /.well-known/oauth-protected-resource',
       'GET /.well-known/oauth-protected-resource/mcp',

@@ -7,6 +7,7 @@ import {
 } from '@modelcontextprotocol/server';
 import type { APIGatewayProxyEventV2, APIGatewayProxyHandlerV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import * as z from 'zod/v4';
+import { indexPage } from './index-page.js';
 import { OAuthServer } from './oauth-server.js';
 import { DynamoOAuthStore } from './oauth-store.js';
 import { createTempoMcpHandler } from './server.js';
@@ -20,6 +21,10 @@ export function createHandler(getOAuth: () => OAuthServer, fetcher: typeof fetch
   return async (event): Promise<APIGatewayProxyResultV2> => {
     if (event.requestContext.http.method === 'GET' && event.rawPath.endsWith('/health')) {
       return { statusCode: 200, headers: { 'content-type': 'application/json' }, body: '{"status":"ok"}' };
+    }
+    // The public setup page needs no OAuth configuration, so a missing secret or table can't break it.
+    if (event.requestContext.http.method === 'GET' && event.rawPath === '/') {
+      return fromWebResponse(indexPage());
     }
 
     const oauth = getOAuth();
