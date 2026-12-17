@@ -411,6 +411,11 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
               secondsPerDay: planFields.secondsPerDay.optional(),
               includeNonWorkingDays: planFields.includeNonWorkingDays,
               description: planFields.description,
+              recurrenceEndDate: date
+                .optional()
+                .describe(
+                  'Last date of the recurrence series, YYYY-MM-DD. For a recurring plan (rule other than NEVER) it defaults to the new endDate when endDate changes, otherwise to the current recurrenceEndDate or the endDate',
+                ),
             })
             .refine((input) => Object.keys(input).some((key) => key !== 'planId'), {
               message: 'Provide at least one field to update',
@@ -585,6 +590,7 @@ interface PlanChanges extends PlanTargetInput {
   secondsPerDay?: number;
   includeNonWorkingDays?: boolean;
   description?: string;
+  recurrenceEndDate?: string;
 }
 
 /** Builds the full PUT body from the current plan, overriding only the fields the caller supplied. */
@@ -617,17 +623,26 @@ async function mergePlan(
     throw new Error(`Tempo plan ${planId} has no planned time`);
   }
 
+  const endDate = changes.endDate ?? current.endDate;
+  // Tempo rejects updates of a recurring plan without a recurrenceEndDate, so always send one for those.
+  const recurring = Boolean(current.rule) && current.rule !== 'NEVER';
+  const recurrenceEndDate =
+    changes.recurrenceEndDate ??
+    (recurring ? changes.endDate : undefined) ??
+    current.recurrenceEndDate ??
+    (recurring ? endDate : undefined);
+
   return {
     assigneeId,
     assigneeType,
     ...target,
     startDate: changes.startDate ?? current.startDate,
-    endDate: changes.endDate ?? current.endDate,
+    endDate,
     ...effort,
     includeNonWorkingDays: changes.includeNonWorkingDays ?? current.includeNonWorkingDays,
     description: changes.description ?? current.description,
     startTime: current.startTime,
     rule: current.rule,
-    recurrenceEndDate: current.recurrenceEndDate,
+    recurrenceEndDate,
   };
 }
