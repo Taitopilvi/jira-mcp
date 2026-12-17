@@ -33,6 +33,8 @@ const planFields = {
   includeNonWorkingDays: z.boolean().optional(),
   description: z.string().max(4000).optional(),
 };
+const dailyLoadGuidance =
+  ' Before creating or changing a plan, call get_plans for the assignee and the same dates to check their existing plans for those days. Keep the total planned time on any day at or below 7.5 h (27000 seconds), and tell the user about any overlapping plans.';
 const planStartTime = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM, 24-hour')
@@ -349,7 +351,8 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
         {
           title: 'Create Tempo plan',
           description:
-            'Create a Tempo Planner plan that allocates an assignee time per day on a Jira issue (issueKey) or another Tempo plan item such as a project (planItemId + planItemType).',
+            'Create a Tempo Planner plan that allocates an assignee time per day on a Jira issue (issueKey) or another Tempo plan item such as a project (planItemId + planItemType).' +
+            dailyLoadGuidance,
           inputSchema: z
             .object({
               ...planTarget,
@@ -400,7 +403,8 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
         {
           title: 'Update Tempo plan',
           description:
-            'Update selected fields of an existing Tempo Planner plan while preserving its other values. Retarget it with issueKey or planItemId + planItemType.',
+            'Update selected fields of an existing Tempo Planner plan while preserving its other values. Retarget it with issueKey or planItemId + planItemType.' +
+            dailyLoadGuidance,
           inputSchema: z
             .object({
               planId: z.number().int().positive(),

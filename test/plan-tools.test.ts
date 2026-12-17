@@ -651,3 +651,34 @@ describe('delete_plan', () => {
     expect(result.content[0]!.text).toContain('Tempo API returned 404');
   });
 });
+
+describe('plan tool descriptions', () => {
+  it('AC-5: create_plan and update_plan descriptions give the daily-load guidance', async () => {
+    const fetcher = mockFetch();
+    const handler = createTempoMcpHandler('tempo-token', fetcher as unknown as typeof fetch, jiraConfig);
+    const response = await handler.fetch(
+      new Request('https://example.test/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+      }),
+    );
+    const body = await response.text();
+    await handler.close();
+    const data = body.startsWith('{')
+      ? body
+      : body
+          .split('\n')
+          .find((line) => line.startsWith('data: '))
+          ?.slice(6);
+    const { result } = JSON.parse(data!) as { result: { tools: Array<{ name: string; description?: string }> } };
+
+    for (const name of ['create_plan', 'update_plan']) {
+      const description = result.tools.find((tool) => tool.name === name)?.description ?? '';
+      expect(description).toContain('get_plans');
+      expect(description).toContain('7.5 h');
+      expect(description).toMatch(/overlap/i);
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
