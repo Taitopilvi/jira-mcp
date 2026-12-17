@@ -170,3 +170,100 @@ describe('Lambda handler', () => {
     expect((await invoke(apiEvent('GET', '/nope'))).statusCode).toBe(404);
   });
 });
+
+describe('Index page', () => {
+  const MCP_URL = 'https://jira-mcp.taitopilvi.app/mcp';
+
+  async function openIndex() {
+    const getOAuth = vi.fn(() => {
+      throw new Error('OAuth secret and table are unavailable');
+    });
+    const handler = createHandler(getOAuth, vi.fn());
+    const response = (await handler(
+      apiEvent('GET', '/'),
+      {} as Context,
+      () => {},
+    )) as APIGatewayProxyStructuredResultV2;
+    return { response, getOAuth, html: response.body ?? '' };
+  }
+
+  it('AC-1: serves GET / with 200 HTML and the consent page security headers without building the OAuth server', async () => {
+    const { response, getOAuth } = await openIndex();
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers?.['content-type']).toBe('text/html; charset=utf-8');
+    expect(response.headers?.['content-security-policy']).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+    );
+    expect(response.headers?.['x-frame-options']).toBe('DENY');
+    expect(response.headers?.['cache-control']).toBe('public, max-age=300');
+    expect(getOAuth).not.toHaveBeenCalled();
+  });
+
+  it('AC-1: serves the page only at the root, other unknown paths still 404', async () => {
+    const { invoke } = setup();
+    expect((await invoke(apiEvent('GET', '/index.html'))).statusCode).toBe(404);
+  });
+
+  it('AC-2: names the MCP URL, the sign-in flow, the tools and a setup section for each AI tool', async () => {
+    const { html } = await openIndex();
+
+    expect(html).toContain(MCP_URL);
+    expect(html).toMatch(/consent page[\s\S]*Atlassian[\s\S]*Tempo/);
+    for (const tool of [
+      'get_issues',
+      'get_users',
+      'get_project',
+      'get_projects',
+      'create_worklog',
+      'update_worklog',
+      'delete_worklog',
+      'get_worklogs',
+      'summarize_worklogs',
+      'get_plans',
+      'create_plan',
+      'update_plan',
+      'delete_plan',
+    ]) {
+      expect(html).toContain(`<code>${tool}</code>`);
+    }
+    for (const section of [
+      'Claude Desktop',
+      'Claude Code',
+      'Cursor',
+      'VS Code (GitHub Copilot)',
+      'ChatGPT',
+      'Windsurf',
+    ]) {
+      expect(html).toMatch(new RegExp(`<h3 id="[a-z-]+">${section.replace(/[()]/g, '\\$&')}</h3>`));
+    }
+    expect(html).toContain(`claude mcp add --transport http tempo ${MCP_URL}`);
+  });
+
+  it('AC-2: gives JSON snippets with only the URL and never asks for a token, key or header', async () => {
+    const { html } = await openIndex();
+    const unescape = (text: string) => text.replaceAll('&quot;', '"').replaceAll('&amp;', '&');
+    const snippets = [...html.matchAll(/<pre[^>]*><code>(\{[\s\S]*?)<\/code><\/pre>/g)].map((match) =>
+      JSON.parse(unescape(match[1]!)),
+    );
+
+    expect(snippets).toEqual([
+      { mcpServers: { tempo: { url: MCP_URL } } },
+      { servers: { tempo: { type: 'http', url: MCP_URL } } },
+      { mcpServers: { tempo: { serverUrl: MCP_URL } } },
+    ]);
+    expect(html).not.toMatch(/"headers"|Bearer|YOUR_/i);
+  });
+
+  it('AC-3: loads no scripts or external resources and uses the consent page style', async () => {
+    const { html } = await openIndex();
+    const consentStyle =
+      '<style>body{font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:3rem auto;padding:0 1rem}button{font:inherit;padding:.5rem 1rem;margin-right:.5rem}</style>';
+
+    expect(html).not.toMatch(/<script/i);
+    expect(html).not.toMatch(/\s(src|srcset)=/i);
+    expect(html).not.toMatch(/<link\b/i);
+    expect(html).not.toMatch(/url\(/i);
+    expect(html).toContain(consentStyle);
+  });
+});
