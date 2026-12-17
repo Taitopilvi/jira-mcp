@@ -520,7 +520,83 @@ describe('update_plan', () => {
     });
   });
 
+  const recurringPlan = {
+    ...currentPlan,
+    startDate: '2026-11-16',
+    endDate: '2027-03-26',
+    startTime: '09:30',
+    plannedSecondsPerDay: 25200,
+    rule: 'WEEKLY',
+    recurrenceEndDate: '2027-03-26',
+  };
+  const recurringBody = {
+    assigneeId: 'user-id',
+    assigneeType: 'USER',
+    planItemId: '10042',
+    planItemType: 'ISSUE',
+    startDate: '2026-11-16',
+    endDate: '2027-03-26',
+    plannedSeconds: 25200,
+    effortPersistenceType: 'SECONDS_PER_DAY',
+    includeNonWorkingDays: false,
+    description: 'Implementation',
+    startTime: '09:30',
+    rule: 'WEEKLY',
+    recurrenceEndDate: '2027-03-26',
+  };
+
+  it("AC-2: sends the caller's recurrenceEndDate, overriding the plan's current value", async () => {
+    const fetcher = planServer(recurringPlan);
+    const result = await callTool(fetcher, 'update_plan', { planId: 77, recurrenceEndDate: '2027-02-26' });
+    expect(result.isError).toBeFalsy();
+    expect(putBody(fetcher)).toEqual({ ...recurringBody, recurrenceEndDate: '2027-02-26' });
+  });
+
+  it("AC-2: the caller's recurrenceEndDate wins over the new endDate", async () => {
+    const fetcher = planServer(recurringPlan);
+    await callTool(fetcher, 'update_plan', { planId: 77, endDate: '2026-12-30', recurrenceEndDate: '2027-01-15' });
+    expect(putBody(fetcher)).toMatchObject({ endDate: '2026-12-30', recurrenceEndDate: '2027-01-15' });
+  });
+
+  it('AC-2: sends a recurrenceEndDate given for a NEVER-rule plan', async () => {
+    const fetcher = planServer();
+    await callTool(fetcher, 'update_plan', { planId: 77, recurrenceEndDate: '2026-12-31' });
+    expect(putBody(fetcher)).toMatchObject({ rule: 'NEVER', recurrenceEndDate: '2026-12-31' });
+  });
+
+  it('AC-3: splitting a recurring plan by endDate sends the new endDate as recurrenceEndDate', async () => {
+    const fetcher = planServer(recurringPlan);
+    const result = await callTool(fetcher, 'update_plan', { planId: 77, endDate: '2026-12-30' });
+    expect(result.isError).toBeFalsy();
+    expect(putBody(fetcher)).toEqual({ ...recurringBody, endDate: '2026-12-30', recurrenceEndDate: '2026-12-30' });
+  });
+
+  it("AC-3: sends the plan's endDate for a recurring plan without a recurrenceEndDate", async () => {
+    const fetcher = planServer({ ...recurringPlan, recurrenceEndDate: undefined });
+    await callTool(fetcher, 'update_plan', { planId: 77, description: 'Review' });
+    expect(putBody(fetcher)).toEqual({ ...recurringBody, description: 'Review', recurrenceEndDate: '2027-03-26' });
+  });
+
+  it("AC-3: sends the plan's endDate when Tempo returns a null recurrenceEndDate", async () => {
+    const fetcher = planServer({ ...recurringPlan, endDate: '2027-03-19', recurrenceEndDate: null });
+    await callTool(fetcher, 'update_plan', { planId: 77, secondsPerDay: 3600 });
+    expect(putBody(fetcher)).toMatchObject({ endDate: '2027-03-19', recurrenceEndDate: '2027-03-19' });
+  });
+
+  it('AC-4: a description-only update of a recurring plan keeps recurrenceEndDate, startTime and rule', async () => {
+    const fetcher = planServer(recurringPlan);
+    await callTool(fetcher, 'update_plan', { planId: 77, description: 'Review' });
+    expect(putBody(fetcher)).toEqual({ ...recurringBody, description: 'Review' });
+  });
+
+  it('AC-4: a NEVER-rule plan without recurrenceEndDate gets none in the PUT body', async () => {
+    const fetcher = planServer();
+    await callTool(fetcher, 'update_plan', { planId: 77, endDate: '2026-12-19' });
+    expect(putBody(fetcher)).not.toHaveProperty('recurrenceEndDate');
+  });
+
   it.each([
+    ['an invalid recurrenceEndDate', { planId: 77, recurrenceEndDate: '26.3.2027' }],
     ['no fields to update', { planId: 77 }],
     [
       'both an issue key and a plan item',
