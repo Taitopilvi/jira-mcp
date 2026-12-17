@@ -109,6 +109,7 @@ describe('worklog instructions', () => {
       'TAIT-227',
       'TAIT-167',
       'TAIT-98',
+      'TAIT-214',
       'TAIT-218',
       'TAIT-148',
       'TAIT-138',
@@ -203,7 +204,7 @@ describe('CHG-8 vacation season holiday guidance', () => {
     const instructions = await initializeInstructions();
     expect(instructions).toBe(DEFAULT_WORKLOG_INSTRUCTIONS);
     const lines = instructions!.split('\n');
-    expect(lines.filter((line) => line !== holidayLine)).toEqual(previousDefaultLines);
+    expect(lines.filter((line) => line !== holidayLine && line !== saldovapaaLine)).toEqual(previousDefaultLines);
     expect(lines[5]).toBe(holidayLine);
     expect(holidayLine).toContain('Hae tiketti get_issues-työkalulla hakusanalla "Lomat" ja lomakauden vuodella');
     expect(holidayLine).toContain('esimerkki: TAIT-269 Lomat 2026');
@@ -282,5 +283,145 @@ describe('CHG-8 vacation season holiday guidance', () => {
     expect(holidayLine).toContain('ylittävät yhteensä 187,5 h (5 viikkoa = 25 työpäivää × 7,5 h)');
     expect(holidayLine).toContain('kerro siitä käyttäjälle ja kysy, kirjataanko silti');
     expect(holidayLine).toContain('Älä estä kirjausta: jos käyttäjä haluaa, kirjaa loma.');
+  });
+});
+
+const saldovapaaLine = DEFAULT_WORKLOG_INSTRUCTIONS.split('\n').find((line) => line.startsWith('- Saldovapaat:')) ?? '';
+
+const expectedCreateWorklogSchema = {
+  type: 'object',
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  properties: {
+    issueKey: {
+      type: 'string',
+      pattern: '^[A-Za-z][A-Za-z0-9_]*-\\d+$',
+      description: 'Jira issue key, for example PROJ-123',
+    },
+    timeSpentSeconds: { type: 'integer', exclusiveMinimum: 0, maximum: 9007199254740991 },
+    startDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+    startTime: { default: '09:00:00', type: 'string', pattern: '^\\d{2}:\\d{2}:\\d{2}$' },
+    authorAccountId: { type: 'string', minLength: 1, description: 'Atlassian account ID of the worklog author' },
+    description: { type: 'string', maxLength: 4000 },
+    billableSeconds: { type: 'integer', minimum: 0, maximum: 9007199254740991 },
+    attributes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { key: { type: 'string', minLength: 1 }, value: { type: 'string' } },
+        required: ['key', 'value'],
+      },
+    },
+  },
+  required: ['issueKey', 'timeSpentSeconds', 'startDate', 'authorAccountId'],
+};
+
+const expectedCreatePlanSchema = {
+  type: 'object',
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  properties: {
+    issueKey: {
+      description: 'Jira issue key to plan against, for example PROJ-123',
+      type: 'string',
+      pattern: '^[A-Za-z][A-Za-z0-9_]*-\\d+$',
+    },
+    planItemId: {
+      description: 'Tempo plan item ID, for example a Jira project ID; use with planItemType instead of issueKey',
+      type: 'string',
+      pattern: '^\\d+$',
+    },
+    planItemType: { description: 'Tempo plan item type for planItemId', type: 'string', enum: ['ISSUE', 'PROJECT'] },
+    assigneeAccountId: { type: 'string', minLength: 1, description: 'Atlassian account ID of the plan assignee' },
+    startDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+    endDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+    secondsPerDay: { type: 'integer', exclusiveMinimum: 0, maximum: 86400, description: 'Planned seconds per day' },
+    includeNonWorkingDays: { type: 'boolean' },
+    description: { type: 'string', maxLength: 4000 },
+  },
+  required: ['assigneeAccountId', 'startDate', 'endDate', 'secondsPerDay'],
+};
+
+async function listedInputSchemas(): Promise<Record<string, unknown>> {
+  const handler = createTempoMcpHandler('tempo-token', vi.fn() as unknown as typeof fetch);
+  const response = await handler.fetch(
+    new Request('https://example.test/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    }),
+  );
+  const data = (await response.text())
+    .split('\n')
+    .find((line) => line.startsWith('data: '))
+    ?.slice(6);
+  const payload = JSON.parse(data!) as { result: { tools: Array<{ name: string; inputSchema: unknown }> } };
+  await handler.close();
+  return Object.fromEntries(payload.result.tools.map(({ name, inputSchema }) => [name, inputSchema]));
+}
+
+describe('CHG-10 saldovapaa guidance', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('AC-1: the default text has exactly one saldovapaa line, right after the unpaid leave line', () => {
+    const lines = DEFAULT_WORKLOG_INSTRUCTIONS.split('\n');
+    expect(lines.filter((line) => line.startsWith('- Saldovapaat:'))).toHaveLength(1);
+    const index = lines.indexOf(saldovapaaLine);
+    expect(lines[index - 1]?.startsWith('- Palkattomat vapaat:')).toBe(true);
+  });
+
+  it('AC-1: a few hours of saldovapaa need no entry because they are deducted from liukumasaldo automatically', () => {
+    expect(saldovapaaLine).toContain(
+      'muutaman tunnin saldovapaita ei tarvitse merkitä, koska ne vähennetään automaattisesti liukumasaldosta',
+    );
+  });
+
+  it('AC-1: full-day saldovapaa is a create_plan Tempo Plan Time entry on TAIT-214 at 7,5 h for the own account, not a worklog', () => {
+    expect(saldovapaaLine).toContain(
+      'Koko päivän saldovapaa merkitään Tempo Plan Time -suunnitelmana create_plan-työkalulla',
+    );
+    expect(saldovapaaLine).toContain('ei worklogina: älä käytä create_worklog-työkalua');
+    expect(saldovapaaLine).toContain('issueKey = TAIT-214');
+    expect(saldovapaaLine).toContain('assigneeAccountId = käyttäjän oma tili get_users-työkalulla');
+    expect(saldovapaaLine).toContain('secondsPerDay = 27000 (7,5 h päivässä)');
+  });
+
+  it('AC-1: a single day has startDate = endDate, and consecutive days are one plan with includeNonWorkingDays false', () => {
+    expect(saldovapaaLine).toContain('Yksi päivä: startDate = endDate = saldovapaapäivä');
+    expect(saldovapaaLine).toContain(
+      'Useampi peräkkäinen päivä: yksi suunnitelma, jossa startDate = ensimmäinen päivä, endDate = viimeinen päivä ja includeNonWorkingDays = false',
+    );
+    expect(saldovapaaLine).toContain('jotta viikonloput ja muut vapaapäivät eivät saa tunteja');
+    expect(saldovapaaLine).toContain('ei yhtä suunnitelmaa per päivä');
+  });
+
+  it('AC-2: initialize without WORKLOG_INSTRUCTIONS returns the default with TAIT-214 and the saldovapaa line', async () => {
+    vi.stubEnv('WORKLOG_INSTRUCTIONS', undefined);
+    const instructions = await initializeInstructions();
+    expect(instructions).toBe(DEFAULT_WORKLOG_INSTRUCTIONS);
+    expect(instructions).toContain('TAIT-214');
+    expect(instructions!.split('\n')).toContain(saldovapaaLine);
+  });
+
+  it('AC-2: an override still replaces the whole default, including the saldovapaa line', async () => {
+    vi.stubEnv('WORKLOG_INSTRUCTIONS', finnishOverride);
+    const instructions = await initializeInstructions();
+    expect(instructions).toBe(finnishOverride);
+    expect(instructions).not.toContain('Saldovapaat');
+    expect(instructions).not.toContain('TAIT-214');
+  });
+
+  it('AC-3: all earlier lines, including the Vuosilomat line, are unchanged and in order', () => {
+    const lines = DEFAULT_WORKLOG_INSTRUCTIONS.split('\n');
+    expect(lines.filter((line) => line !== saldovapaaLine && line !== holidayLine)).toEqual(previousDefaultLines);
+    expect(lines.filter((line) => line !== saldovapaaLine)[5]).toBe(holidayLine);
+    expect(holidayLine.startsWith('- Vuosilomat: lomakauden "Lomat <vuosi>" -tiketti.')).toBe(true);
+    expect(lines).toHaveLength(previousDefaultLines.length + 2);
+  });
+
+  it('AC-3: the create_plan and create_worklog input schemas are unchanged', async () => {
+    const schemas = await listedInputSchemas();
+    expect(schemas.create_plan).toEqual(expectedCreatePlanSchema);
+    expect(schemas.create_worklog).toEqual(expectedCreateWorklogSchema);
   });
 });

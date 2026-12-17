@@ -101,4 +101,9 @@ describe('README', () => {
     expect(readme).toContain('real line breaks or `\\n`');
     expect(readme).toContain('`WORKLOG_INSTRUCTIONS` in `infra/config.ts`');
   });
+
+  it('AC-4: the worklog instructions section mentions saldovapaa among the covered categories', () => {
+    const section = readme.split('### Worklog instructions')[1]?.split('\n## ')[0] ?? '';
+    expect(section).toContain('holidays, saldovapaa (time off from the flexitime balance), recruitment');
+  });
 });
