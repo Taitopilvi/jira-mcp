@@ -336,6 +336,11 @@ const expectedCreatePlanSchema = {
     secondsPerDay: { type: 'integer', exclusiveMinimum: 0, maximum: 86400, description: 'Planned seconds per day' },
     includeNonWorkingDays: { type: 'boolean' },
     description: { type: 'string', maxLength: 4000 },
+    startTime: {
+      type: 'string',
+      pattern: '^([01]\\d|2[0-3]):[0-5]\\d$',
+      description: 'Start time of the planned day, HH:MM 24-hour, e.g. 09:30',
+    },
   },
   required: ['assigneeAccountId', 'startDate', 'endDate', 'secondsPerDay'],
 };

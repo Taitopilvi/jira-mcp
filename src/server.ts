@@ -33,6 +33,13 @@ const planFields = {
   includeNonWorkingDays: z.boolean().optional(),
   description: z.string().max(4000).optional(),
 };
+const dailyLoadGuidance =
+  ' Before creating or changing a plan, call get_plans for the assignee and the same dates to check their existing plans for those days. Keep the total planned time on any day at or below 7.5 h (27000 seconds), and tell the user about any overlapping plans.';
+const planStartTime = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM, 24-hour')
+  .optional()
+  .describe('Start time of the planned day, HH:MM 24-hour, e.g. 09:30');
 type PlanTargetInput = { issueKey?: string; planItemId?: string; planItemType?: 'ISSUE' | 'PROJECT' };
 const hasCompletePlanItemPair = ({ planItemId, planItemType }: PlanTargetInput) =>
   (planItemId === undefined) === (planItemType === undefined);
@@ -344,12 +351,14 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
         {
           title: 'Create Tempo plan',
           description:
-            'Create a Tempo Planner plan that allocates an assignee time per day on a Jira issue (issueKey) or another Tempo plan item such as a project (planItemId + planItemType).',
+            'Create a Tempo Planner plan that allocates an assignee time per day on a Jira issue (issueKey) or another Tempo plan item such as a project (planItemId + planItemType).' +
+            dailyLoadGuidance,
           inputSchema: z
             .object({
               ...planTarget,
               assigneeAccountId: z.string().min(1).describe('Atlassian account ID of the plan assignee'),
               ...planFields,
+              startTime: planStartTime,
             })
             .refine(
               (input) =>
@@ -375,6 +384,7 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
               effortPersistenceType: 'SECONDS_PER_DAY',
               includeNonWorkingDays: input.includeNonWorkingDays,
               description: input.description,
+              startTime: input.startTime,
             });
             const [result] = await enrichPlanIssueKeys([plan], jira);
             const targetLabel = input.issueKey ?? `${target!.planItemType} ${target!.planItemId}`;
@@ -393,7 +403,8 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
         {
           title: 'Update Tempo plan',
           description:
-            'Update selected fields of an existing Tempo Planner plan while preserving its other values. Retarget it with issueKey or planItemId + planItemType.',
+            'Update selected fields of an existing Tempo Planner plan while preserving its other values. Retarget it with issueKey or planItemId + planItemType.' +
+            dailyLoadGuidance,
           inputSchema: z
             .object({
               planId: z.number().int().positive(),
@@ -404,6 +415,11 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
               secondsPerDay: planFields.secondsPerDay.optional(),
               includeNonWorkingDays: planFields.includeNonWorkingDays,
               description: planFields.description,
+              recurrenceEndDate: date
+                .optional()
+                .describe(
+                  'Last date of the recurrence series, YYYY-MM-DD. For a recurring plan (rule other than NEVER) it defaults to the new endDate when endDate changes, otherwise to the current recurrenceEndDate or the endDate',
+                ),
             })
             .refine((input) => Object.keys(input).some((key) => key !== 'planId'), {
               message: 'Provide at least one field to update',
@@ -578,6 +594,7 @@ interface PlanChanges extends PlanTargetInput {
   secondsPerDay?: number;
   includeNonWorkingDays?: boolean;
   description?: string;
+  recurrenceEndDate?: string;
 }
 
 /** Builds the full PUT body from the current plan, overriding only the fields the caller supplied. */
@@ -610,17 +627,26 @@ async function mergePlan(
     throw new Error(`Tempo plan ${planId} has no planned time`);
   }
 
+  const endDate = changes.endDate ?? current.endDate;
+  // Tempo rejects updates of a recurring plan without a recurrenceEndDate, so always send one for those.
+  const recurring = Boolean(current.rule) && current.rule !== 'NEVER';
+  const recurrenceEndDate =
+    changes.recurrenceEndDate ??
+    (recurring ? changes.endDate : undefined) ??
+    current.recurrenceEndDate ??
+    (recurring ? endDate : undefined);
+
   return {
     assigneeId,
     assigneeType,
     ...target,
     startDate: changes.startDate ?? current.startDate,
-    endDate: changes.endDate ?? current.endDate,
+    endDate,
     ...effort,
     includeNonWorkingDays: changes.includeNonWorkingDays ?? current.includeNonWorkingDays,
     description: changes.description ?? current.description,
     startTime: current.startTime,
     rule: current.rule,
-    recurrenceEndDate: current.recurrenceEndDate,
+    recurrenceEndDate,
   };
 }

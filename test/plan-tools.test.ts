@@ -361,6 +361,36 @@ describe('create_plan', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  const createServer = () =>
+    mockFetch((url, init) =>
+      url.pathname === '/4/plans' && init.method === 'POST' ? json(createdPlan(bodyOf(init))) : undefined,
+    );
+  const projectTarget = { ...base, planItemId: '10000', planItemType: 'PROJECT' };
+
+  it('AC-1: sends a supplied startTime unchanged in the Tempo create body', async () => {
+    const fetcher = createServer();
+    const result = await callTool(fetcher, 'create_plan', { ...projectTarget, startTime: '09:30' });
+    expect(result.isError).toBeFalsy();
+    expect(bodyOf(tempoCalls(fetcher)[0]!.init)).toMatchObject({ startTime: '09:30' });
+  });
+
+  it('AC-1: sends no startTime when it is left out', async () => {
+    const fetcher = createServer();
+    const result = await callTool(fetcher, 'create_plan', projectTarget);
+    expect(result.isError).toBeFalsy();
+    expect(bodyOf(tempoCalls(fetcher)[0]!.init)).not.toHaveProperty('startTime');
+  });
+
+  it.each(['9:30', '24:00', '09:60', '09:30:00', 'noon'])(
+    'AC-1: rejects the invalid startTime %s without calling Tempo or Jira',
+    async (startTime) => {
+      const fetcher = mockFetch();
+      const result = await callTool(fetcher, 'create_plan', { ...base, issueKey: 'PROJ-42', startTime });
+      expect(result.isError).toBe(true);
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
+
   it('AC-6: returns Tempo errors as tool errors', async () => {
     const fetcher = mockFetch(tempo('POST', '/plans', () => new Response('Plan cannot be created', { status: 400 })));
     const result = await callTool(fetcher, 'create_plan', { ...base, planItemId: '10000', planItemType: 'PROJECT' });
@@ -490,7 +520,83 @@ describe('update_plan', () => {
     });
   });
 
+  const recurringPlan = {
+    ...currentPlan,
+    startDate: '2026-11-16',
+    endDate: '2027-03-26',
+    startTime: '09:30',
+    plannedSecondsPerDay: 25200,
+    rule: 'WEEKLY',
+    recurrenceEndDate: '2027-03-26',
+  };
+  const recurringBody = {
+    assigneeId: 'user-id',
+    assigneeType: 'USER',
+    planItemId: '10042',
+    planItemType: 'ISSUE',
+    startDate: '2026-11-16',
+    endDate: '2027-03-26',
+    plannedSeconds: 25200,
+    effortPersistenceType: 'SECONDS_PER_DAY',
+    includeNonWorkingDays: false,
+    description: 'Implementation',
+    startTime: '09:30',
+    rule: 'WEEKLY',
+    recurrenceEndDate: '2027-03-26',
+  };
+
+  it("AC-2: sends the caller's recurrenceEndDate, overriding the plan's current value", async () => {
+    const fetcher = planServer(recurringPlan);
+    const result = await callTool(fetcher, 'update_plan', { planId: 77, recurrenceEndDate: '2027-02-26' });
+    expect(result.isError).toBeFalsy();
+    expect(putBody(fetcher)).toEqual({ ...recurringBody, recurrenceEndDate: '2027-02-26' });
+  });
+
+  it("AC-2: the caller's recurrenceEndDate wins over the new endDate", async () => {
+    const fetcher = planServer(recurringPlan);
+    await callTool(fetcher, 'update_plan', { planId: 77, endDate: '2026-12-30', recurrenceEndDate: '2027-01-15' });
+    expect(putBody(fetcher)).toMatchObject({ endDate: '2026-12-30', recurrenceEndDate: '2027-01-15' });
+  });
+
+  it('AC-2: sends a recurrenceEndDate given for a NEVER-rule plan', async () => {
+    const fetcher = planServer();
+    await callTool(fetcher, 'update_plan', { planId: 77, recurrenceEndDate: '2026-12-31' });
+    expect(putBody(fetcher)).toMatchObject({ rule: 'NEVER', recurrenceEndDate: '2026-12-31' });
+  });
+
+  it('AC-3: splitting a recurring plan by endDate sends the new endDate as recurrenceEndDate', async () => {
+    const fetcher = planServer(recurringPlan);
+    const result = await callTool(fetcher, 'update_plan', { planId: 77, endDate: '2026-12-30' });
+    expect(result.isError).toBeFalsy();
+    expect(putBody(fetcher)).toEqual({ ...recurringBody, endDate: '2026-12-30', recurrenceEndDate: '2026-12-30' });
+  });
+
+  it("AC-3: sends the plan's endDate for a recurring plan without a recurrenceEndDate", async () => {
+    const fetcher = planServer({ ...recurringPlan, recurrenceEndDate: undefined });
+    await callTool(fetcher, 'update_plan', { planId: 77, description: 'Review' });
+    expect(putBody(fetcher)).toEqual({ ...recurringBody, description: 'Review', recurrenceEndDate: '2027-03-26' });
+  });
+
+  it("AC-3: sends the plan's endDate when Tempo returns a null recurrenceEndDate", async () => {
+    const fetcher = planServer({ ...recurringPlan, endDate: '2027-03-19', recurrenceEndDate: null });
+    await callTool(fetcher, 'update_plan', { planId: 77, secondsPerDay: 3600 });
+    expect(putBody(fetcher)).toMatchObject({ endDate: '2027-03-19', recurrenceEndDate: '2027-03-19' });
+  });
+
+  it('AC-4: a description-only update of a recurring plan keeps recurrenceEndDate, startTime and rule', async () => {
+    const fetcher = planServer(recurringPlan);
+    await callTool(fetcher, 'update_plan', { planId: 77, description: 'Review' });
+    expect(putBody(fetcher)).toEqual({ ...recurringBody, description: 'Review' });
+  });
+
+  it('AC-4: a NEVER-rule plan without recurrenceEndDate gets none in the PUT body', async () => {
+    const fetcher = planServer();
+    await callTool(fetcher, 'update_plan', { planId: 77, endDate: '2026-12-19' });
+    expect(putBody(fetcher)).not.toHaveProperty('recurrenceEndDate');
+  });
+
   it.each([
+    ['an invalid recurrenceEndDate', { planId: 77, recurrenceEndDate: '26.3.2027' }],
     ['no fields to update', { planId: 77 }],
     [
       'both an issue key and a plan item',
@@ -543,5 +649,36 @@ describe('delete_plan', () => {
     const result = await callTool(fetcher, 'delete_plan', { planId: 77, confirm: true });
     expect(result.isError).toBe(true);
     expect(result.content[0]!.text).toContain('Tempo API returned 404');
+  });
+});
+
+describe('plan tool descriptions', () => {
+  it('AC-5: create_plan and update_plan descriptions give the daily-load guidance', async () => {
+    const fetcher = mockFetch();
+    const handler = createTempoMcpHandler('tempo-token', fetcher as unknown as typeof fetch, jiraConfig);
+    const response = await handler.fetch(
+      new Request('https://example.test/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+      }),
+    );
+    const body = await response.text();
+    await handler.close();
+    const data = body.startsWith('{')
+      ? body
+      : body
+          .split('\n')
+          .find((line) => line.startsWith('data: '))
+          ?.slice(6);
+    const { result } = JSON.parse(data!) as { result: { tools: Array<{ name: string; description?: string }> } };
+
+    for (const name of ['create_plan', 'update_plan']) {
+      const description = result.tools.find((tool) => tool.name === name)?.description ?? '';
+      expect(description).toContain('get_plans');
+      expect(description).toContain('7.5 h');
+      expect(description).toMatch(/overlap/i);
+    }
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });
