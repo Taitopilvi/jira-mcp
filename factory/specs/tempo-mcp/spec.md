@@ -104,11 +104,19 @@ The system SHALL provide a read-only `get_plans` tool that lists Tempo plans wit
 - **THEN** the plan is still returned with its plan item id and without `key` and `name`, and the tool result is not an error
 
 ### Requirement: Tempo plan management
-The system SHALL provide `create_plan`, `update_plan` and `delete_plan`. A plan SHALL be targeted either by a Jira issue key, which is resolved to the Jira issue id with plan item type `ISSUE`, or by an explicit Tempo plan item id plus plan item type, and the system SHALL reject requests that supply both or neither (for creation) or only half of the explicit pair. Creation SHALL require `assigneeAccountId`, `startDate`, `endDate` and `secondsPerDay`, and accept optional `includeNonWorkingDays` and `description`. Update SHALL preserve existing values for fields not supplied by the caller. Deletion SHALL require `confirm: true`. Tempo and Jira errors SHALL be returned as MCP tool errors.
+The system SHALL provide `create_plan`, `update_plan` and `delete_plan`. A plan SHALL be targeted either by a Jira issue key, which is resolved to the Jira issue id with plan item type `ISSUE`, or by an explicit Tempo plan item id plus plan item type, and the system SHALL reject requests that supply both or neither (for creation) or only half of the explicit pair. Creation SHALL require `assigneeAccountId`, `startDate`, `endDate` and `secondsPerDay`, and accept optional `includeNonWorkingDays`, `description` and `startTime` (`HH:MM`, 24-hour), and SHALL send a supplied `startTime` to Tempo. Update SHALL change only the fields supplied by the caller and SHALL preserve the plan's current values for all other fields, including `startTime`, `rule` and `recurrenceEndDate`. Update SHALL accept an optional `recurrenceEndDate` (YYYY-MM-DD). For a recurring plan (a `rule` other than `NEVER`), update SHALL always send a `recurrenceEndDate`: the caller's value if given; otherwise the new `endDate` if the caller changes `endDate`; otherwise the plan's current `recurrenceEndDate`; otherwise the plan's resulting `endDate`. The descriptions of `create_plan` and `update_plan` SHALL instruct the caller to check the assignee's existing plans for the same days with `get_plans` before creating or changing a plan, to keep the total planned time on any day at or below 7.5 hours, and to tell the user about overlapping plans. Deletion SHALL require `confirm: true`. Tempo and Jira errors SHALL be returned as MCP tool errors.
 
 #### Scenario: Create a plan for a Jira issue
 - **WHEN** a caller supplies an issue key, assignee account id, start and end dates and seconds per day to `create_plan`
 - **THEN** the system resolves the Jira issue id, creates the Tempo plan with plan item type `ISSUE`, and returns the created plan with its id
+
+#### Scenario: Create a plan with a start time
+- **WHEN** a caller supplies `startTime` `09:30` to `create_plan`
+- **THEN** the Tempo create request contains `startTime` `09:30`
+
+#### Scenario: Invalid start time
+- **WHEN** a caller supplies a `startTime` that is not a valid 24-hour `HH:MM` time, such as `9:30` or `24:00`
+- **THEN** the request is rejected and no Tempo request is made
 
 #### Scenario: Create a plan for a non-issue plan item
 - **WHEN** a caller supplies `planItemId` and `planItemType` `PROJECT` instead of an issue key
@@ -120,7 +128,23 @@ The system SHALL provide `create_plan`, `update_plan` and `delete_plan`. A plan 
 
 #### Scenario: Update selected plan fields
 - **WHEN** a caller invokes `update_plan` with a plan id and fewer than all fields
-- **THEN** the current plan is read from Tempo and its other values are preserved in the update
+- **THEN** the current plan is read from Tempo and its other values, including `startTime`, `rule` and `recurrenceEndDate`, are preserved in the update
+
+#### Scenario: Update the recurrence end date
+- **WHEN** a caller invokes `update_plan` with `recurrenceEndDate`
+- **THEN** the Tempo update request contains that `recurrenceEndDate`
+
+#### Scenario: Shorten a recurring plan by its end date
+- **WHEN** a caller changes only `endDate` of a plan whose `rule` is not `NEVER`
+- **THEN** the Tempo update request contains `recurrenceEndDate` equal to the new `endDate`
+
+#### Scenario: Recurring plan without a recurrence end date
+- **WHEN** a caller updates a plan whose `rule` is not `NEVER`, the plan read from Tempo has no `recurrenceEndDate`, and the caller supplies neither `recurrenceEndDate` nor `endDate`
+- **THEN** the Tempo update request contains `recurrenceEndDate` equal to the plan's `endDate`
+
+#### Scenario: Daily load guidance
+- **WHEN** a caller lists the server's tools
+- **THEN** the descriptions of `create_plan` and `update_plan` tell the caller to check the assignee's existing plans for the same days with `get_plans`, to keep the planned time on any day at or below 7.5 hours, and to tell the user about overlaps
 
 #### Scenario: Delete without confirmation
 - **WHEN** `delete_plan` is called without the literal `confirm: true`

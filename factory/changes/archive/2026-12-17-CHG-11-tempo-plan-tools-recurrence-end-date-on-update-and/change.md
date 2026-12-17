@@ -2,7 +2,7 @@
 id: CHG-11
 title: "Tempo plan tools: recurrence end date on update and start time on create"
 project: prj_3d7a81bd
-status: Implementing
+status: Archived
 revision: 25
 tier_floor: 1
 capabilities: []
