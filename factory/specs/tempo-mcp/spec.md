@@ -154,15 +154,34 @@ The system SHALL provide read-only `get_project` and `get_projects` tools that c
 - **THEN** exactly 10 projects are returned and no further Jira pages are read
 
 ### Requirement: Worklog guidance instructions
-The system SHALL return an `instructions` text in its MCP `initialize` response that tells clients which Jira issue Taitopilvi's internal work categories are logged to. The system SHALL take the text from the environment variable `WORKLOG_INSTRUCTIONS` when it holds non-whitespace content, keeping its UTF-8 characters and newlines, turning literal `\n` sequences into newlines and trimming surrounding whitespace; otherwise it SHALL use a built-in Finnish default text. The default text SHALL cover every category in the agreed mapping: TAIT-205 for Biweekly and recurring meetings (Asiakkuuspalaveri, Retro, Työhyvinvointipalaveri, DOIT-palaveri); TAIT-227 for other and smaller internal meetings, announcements, emails and other non-billable mandatory communication; TAIT-167 for internal systems and computer updates; for annual leave, the "Lomat <vuosi>" issue of the vacation season (lomakausi, 1 April to 31 March) that the leave day belongs to, where the season year is the leave day's year for April–December and the previous year for January–March, which the client finds with the issue search, with worked examples including 31.3. and 1.4. and TAIT-269 Lomat 2026 given only as an example; TAIT-98 for unpaid leave with a reminder to notify payroll; TAIT-218 for strategy work; TAIT-148 for recruitment; the person's own LAU ticket made by their mentor (project Lähtölaukaisu) for onboarding; the person's own OP ticket (project Opiskelu) for studying; TAIT-138 for sales unless a customer-specific ticket exists; TAIT-194 for marketing; DOIT-238 for Tietotiistai; DOIT-40 for Touhutorstai; TAIT-163 for running the office; and TAIT-105 for travel expenses, receipts and other non-project financial administration. For annual leave, the default text SHALL also tell the client, before logging, to total the person's own hours already logged on that season's issue over the season with the `summarize_worklogs` tool, and, when those hours plus the new hours exceed 187,5 h (5 weeks of 25 working days × 7,5 h), to tell the person and still log the leave if they want, never refusing it. The instructions SHALL be guidance only and SHALL NOT change how any tool validates or creates worklogs.
+The system SHALL return an `instructions` text in its MCP `initialize` response that tells clients which Jira issue Taitopilvi's internal work categories are logged to. The system SHALL take the text from the environment variable `WORKLOG_INSTRUCTIONS` when it holds non-whitespace content, keeping its UTF-8 characters and newlines, turning literal `\n` sequences into newlines and trimming surrounding whitespace. Otherwise it SHALL use a built-in Finnish default text. The default text SHALL cover every category in the agreed mapping:
+
+- TAIT-205 for Biweekly and recurring meetings (Asiakkuuspalaveri, Retro, Työhyvinvointipalaveri, DOIT-palaveri).
+- TAIT-227 for other and smaller internal meetings, announcements, emails and other non-billable mandatory communication.
+- TAIT-167 for internal systems and computer updates.
+- For annual leave, the "Lomat <vuosi>" issue of the vacation season (lomakausi, 1 April to 31 March) that the leave day belongs to. The season year is the leave day's year for April–December and the previous year for January–March. The client finds the issue with the issue search. The text gives worked examples that include 31.3. and 1.4., and gives TAIT-269 Lomat 2026 only as an example.
+- TAIT-98 for unpaid leave, with a reminder to notify payroll.
+- For saldovapaa (time off taken from the flexitime balance): absences of a few hours are deducted from the flexitime balance automatically and need no entry. Full-day saldovapaa is recorded as a Tempo plan (Tempo Plan Time) with the `create_plan` tool on TAIT-214 at 7,5 h per day (`secondsPerDay` 27000), and not as a worklog. A single day is one plan with `startDate` = `endDate` = the day. Several consecutive full days are one plan covering the whole range (`startDate` = first day, `endDate` = last day) with `includeNonWorkingDays` false, so that only working days get the 7,5 h.
+- TAIT-218 for strategy work.
+- TAIT-148 for recruitment.
+- The person's own LAU ticket made by their mentor (project Lähtölaukaisu) for onboarding.
+- The person's own OP ticket (project Opiskelu) for studying.
+- TAIT-138 for sales, unless a customer-specific ticket exists.
+- TAIT-194 for marketing.
+- DOIT-238 for Tietotiistai.
+- DOIT-40 for Touhutorstai.
+- TAIT-163 for running the office.
+- TAIT-105 for travel expenses, receipts and other non-project financial administration.
+
+For annual leave, the default text SHALL also tell the client what to do before logging: total the person's own hours already logged on that season's issue over the season with the `summarize_worklogs` tool. When those hours plus the new hours exceed 187,5 h (5 weeks of 25 working days × 7,5 h), the client tells the person and still logs the leave if they want it, never refusing it. The instructions SHALL be guidance only and SHALL NOT change how any tool validates or creates worklogs or plans.
 
 #### Scenario: Client connects with the default text
 - **WHEN** `WORKLOG_INSTRUCTIONS` is unset or empty and an MCP client sends a valid `initialize` request to `/mcp`
-- **THEN** the response's `result.instructions` is the built-in Finnish default, including the issue keys TAIT-205, TAIT-227, TAIT-167, TAIT-98, TAIT-218, TAIT-148, TAIT-138, TAIT-194, DOIT-238, DOIT-40, TAIT-163 and TAIT-105, the projects Lähtölaukaisu and Opiskelu, the guidance to find the vacation season's "Lomat <vuosi>" issue with TAIT-269 as an example, and the 187,5 h (5 viikkoa) warning.
+- **THEN** the response's `result.instructions` is the built-in Finnish default. It includes the issue keys TAIT-205, TAIT-227, TAIT-167, TAIT-98, TAIT-214, TAIT-218, TAIT-148, TAIT-138, TAIT-194, DOIT-238, DOIT-40, TAIT-163 and TAIT-105, the projects Lähtölaukaisu and Opiskelu, the guidance to find the vacation season's "Lomat <vuosi>" issue with TAIT-269 as an example, the 187,5 h (5 viikkoa) warning, and the saldovapaa guidance.
 
 #### Scenario: Instructions overridden by configuration
 - **WHEN** `WORKLOG_INSTRUCTIONS` holds a multi-line Finnish text, given with real newlines or with literal `\n` sequences, and a client sends `initialize`
-- **THEN** `result.instructions` is that text with newlines and Finnish characters (such as ä and ö) intact, and the built-in default is not sent.
+- **THEN** `result.instructions` is that text with its newlines and Finnish characters (such as ä and ö) intact, and the built-in default is not sent.
 
 #### Scenario: Leave in April–December
 - **WHEN** a client follows the default instructions to log annual leave taken on 1.4.2026 or 31.12.2026
@@ -182,15 +201,27 @@ The system SHALL return an `instructions` text in its MCP `initialize` response 
 
 #### Scenario: Leave over 5 weeks in the season
 - **WHEN** a client follows the default instructions to log 7,5 h of leave on "Lomat 2026" for a person who already has 187,5 h logged on that issue between 1.4.2026 and 31.3.2027
-- **THEN** the instructions direct it to tell the person that the season's leave would exceed 187,5 h (5 weeks), and when the person still wants it, the worklog is created with `create_worklog` as usual.
+- **THEN** the instructions direct it to tell the person that the season's leave would exceed 187,5 h (5 weeks). When the person still wants it, the worklog is created with `create_worklog` as usual.
 
 #### Scenario: Leave at or under 5 weeks in the season
 - **WHEN** a client follows the default instructions to log leave so that the person's total on the season's issue, existing plus new, is at most 187,5 h
 - **THEN** the instructions give no warning and the client logs the leave.
 
+#### Scenario: Full-day saldovapaa
+- **WHEN** a client follows the default instructions to record a full day of saldovapaa on a given day
+- **THEN** the instructions direct it to create one Tempo plan with `create_plan` on TAIT-214 with `startDate` = `endDate` = that day and 7,5 h (`secondsPerDay` 27000), and not to create a worklog.
+
+#### Scenario: Several consecutive full days of saldovapaa
+- **WHEN** a client follows the default instructions to record full-day saldovapaa from a Thursday to the following Tuesday
+- **THEN** the instructions direct it to create one Tempo plan with `create_plan` on TAIT-214 with `startDate` = the Thursday, `endDate` = the Tuesday, `secondsPerDay` 27000 and `includeNonWorkingDays` false, so that each working day gets 7,5 h and the weekend gets none, rather than one plan per day.
+
+#### Scenario: Saldovapaa of a few hours
+- **WHEN** a person tells the client they took a few hours of saldovapaa
+- **THEN** the instructions tell the client that no entry is needed, because the hours are deducted from the flexitime balance automatically.
+
 #### Scenario: Tools unchanged
-- **WHEN** a client logs time with `create_worklog` to an issue that is not in the guidance, or logs leave that takes a season's total over 187,5 h
-- **THEN** the worklog is created as before; the instructions do not restrict the tool.
+- **WHEN** a client logs time with `create_worklog` to an issue that is not in the guidance, logs leave that takes a season's total over 187,5 h, or creates a plan on TAIT-214 with other hours
+- **THEN** the worklog or plan is created as before. The instructions do not restrict the tools.
 
 ### Requirement: Public setup instructions page
 The system SHALL answer `GET /` with HTTP 200 and a static HTML page (`text/html; charset=utf-8`) without credentials and without reading the OAuth table or secret. The page SHALL say what the server is, give the MCP URL `https://jira-mcp.taitopilvi.app/mcp`, describe the first-use browser sign-in (this server's consent page, then Atlassian, then Tempo), and give setup instructions for Claude Desktop, Claude Code, Cursor, VS Code with GitHub Copilot, ChatGPT and Windsurf. No instruction SHALL ask for a token, API key or custom header. The page SHALL be sent with the same content-security-policy and frame-blocking headers as the server's other HTML pages, and SHALL NOT load scripts or resources from other origins.

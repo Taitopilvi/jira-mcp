@@ -2,7 +2,7 @@
 id: CHG-10
 title: Ohjeistus saldovapaan merkitsemiseen
 project: prj_3d7a81bd
-status: Implementing
+status: Archived
 revision: 18
 tier_floor: 1
 capabilities: []
