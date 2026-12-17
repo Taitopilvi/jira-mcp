@@ -191,3 +191,18 @@ The system SHALL return an `instructions` text in its MCP `initialize` response 
 #### Scenario: Tools unchanged
 - **WHEN** a client logs time with `create_worklog` to an issue that is not in the guidance, or logs leave that takes a season's total over 187,5 h
 - **THEN** the worklog is created as before; the instructions do not restrict the tool.
+
+### Requirement: Public setup instructions page
+The system SHALL answer `GET /` with HTTP 200 and a static HTML page (`text/html; charset=utf-8`) without credentials and without reading the OAuth table or secret. The page SHALL say what the server is, give the MCP URL `https://jira-mcp.taitopilvi.app/mcp`, describe the first-use browser sign-in (this server's consent page, then Atlassian, then Tempo), and give setup instructions for Claude Desktop, Claude Code, Cursor, VS Code with GitHub Copilot, ChatGPT and Windsurf. No instruction SHALL ask for a token, API key or custom header. The page SHALL be sent with the same content-security-policy and frame-blocking headers as the server's other HTML pages, and SHALL NOT load scripts or resources from other origins.
+
+#### Scenario: Unauthenticated visitor opens the root URL
+- **WHEN** a browser without credentials sends `GET https://jira-mcp.taitopilvi.app/`
+- **THEN** the response is HTTP 200 HTML that names the MCP URL `https://jira-mcp.taitopilvi.app/mcp` and has a setup section for each of Claude Desktop, Claude Code, Cursor, VS Code (GitHub Copilot), ChatGPT and Windsurf
+
+#### Scenario: Instructions need only the URL
+- **WHEN** a person follows any of the page's setup instructions
+- **THEN** they add only the MCP URL and sign in through the browser, and are never asked for a token, API key or header
+
+#### Scenario: Page works without OAuth configuration
+- **WHEN** `GET /` is handled and the OAuth secret or table is unavailable
+- **THEN** the page is still returned with HTTP 200

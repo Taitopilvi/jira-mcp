@@ -69,8 +69,12 @@ Every taggable AWS resource created for the application SHALL carry the cost all
 - **THEN** all application resources that support tags include `factory:project=prj_3d7a81bd`.
 
 ### Requirement: OAuth routes and state storage
-The HTTP API SHALL route `ANY /mcp`, `GET /health`, `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-authorization-server`, `GET`/`POST /authorize`, `POST /register`, `POST /token`, `GET /oauth/callback/atlassian` and `GET /oauth/callback/tempo` to the function. CORS SHALL allow the `authorization`, `content-type`, `mcp-protocol-version` and `mcp-session-id` headers and expose `www-authenticate`. OAuth state SHALL be kept in an on-demand, encrypted-at-rest DynamoDB table whose items expire through a `ttl` attribute. The stack SHALL output the two OAuth callback URLs.
+The HTTP API SHALL route `GET /`, `ANY /mcp`, `GET /health`, `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-authorization-server`, `GET`/`POST /authorize`, `POST /register`, `POST /token`, `GET /oauth/callback/atlassian` and `GET /oauth/callback/tempo` to the function. CORS SHALL allow the `authorization`, `content-type`, `mcp-protocol-version` and `mcp-session-id` headers and expose `www-authenticate`. OAuth state SHALL be kept in an on-demand, encrypted-at-rest DynamoDB table whose items expire through a `ttl` attribute. The stack SHALL output the two OAuth callback URLs.
 
 #### Scenario: Synthesised OAuth infrastructure
 - **WHEN** the CDK application is synthesised offline
-- **THEN** the template contains the routes, CORS settings, the TTL-enabled encrypted table, a read grant on the imported `jira-mcp/oauth` secret, the callback-URL output, and the project tag on every taggable resource.
+- **THEN** the template contains the routes, CORS settings, the TTL-enabled encrypted table, a read grant on the imported `jira-mcp/oauth` secret, the callback-URL output, and the project tag on every taggable resource
+
+#### Scenario: Root route for the index page
+- **WHEN** the CDK application is synthesised offline
+- **THEN** the HTTP API has a `GET /` route to the function

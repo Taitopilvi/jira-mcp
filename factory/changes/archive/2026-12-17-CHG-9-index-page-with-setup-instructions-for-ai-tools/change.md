@@ -2,7 +2,7 @@
 id: CHG-9
 title: Index page with setup instructions for AI tools
 project: prj_3d7a81bd
-status: Implementing
+status: Archived
 revision: 20
 tier_floor: 1
 capabilities: []
