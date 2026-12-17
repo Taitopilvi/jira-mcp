@@ -33,6 +33,11 @@ const planFields = {
   includeNonWorkingDays: z.boolean().optional(),
   description: z.string().max(4000).optional(),
 };
+const planStartTime = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM, 24-hour')
+  .optional()
+  .describe('Start time of the planned day, HH:MM 24-hour, e.g. 09:30');
 type PlanTargetInput = { issueKey?: string; planItemId?: string; planItemType?: 'ISSUE' | 'PROJECT' };
 const hasCompletePlanItemPair = ({ planItemId, planItemType }: PlanTargetInput) =>
   (planItemId === undefined) === (planItemType === undefined);
@@ -350,6 +355,7 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
               ...planTarget,
               assigneeAccountId: z.string().min(1).describe('Atlassian account ID of the plan assignee'),
               ...planFields,
+              startTime: planStartTime,
             })
             .refine(
               (input) =>
@@ -375,6 +381,7 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
               effortPersistenceType: 'SECONDS_PER_DAY',
               includeNonWorkingDays: input.includeNonWorkingDays,
               description: input.description,
+              startTime: input.startTime,
             });
             const [result] = await enrichPlanIssueKeys([plan], jira);
             const targetLabel = input.issueKey ?? `${target!.planItemType} ${target!.planItemId}`;

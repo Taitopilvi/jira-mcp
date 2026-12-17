@@ -361,6 +361,36 @@ describe('create_plan', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  const createServer = () =>
+    mockFetch((url, init) =>
+      url.pathname === '/4/plans' && init.method === 'POST' ? json(createdPlan(bodyOf(init))) : undefined,
+    );
+  const projectTarget = { ...base, planItemId: '10000', planItemType: 'PROJECT' };
+
+  it('AC-1: sends a supplied startTime unchanged in the Tempo create body', async () => {
+    const fetcher = createServer();
+    const result = await callTool(fetcher, 'create_plan', { ...projectTarget, startTime: '09:30' });
+    expect(result.isError).toBeFalsy();
+    expect(bodyOf(tempoCalls(fetcher)[0]!.init)).toMatchObject({ startTime: '09:30' });
+  });
+
+  it('AC-1: sends no startTime when it is left out', async () => {
+    const fetcher = createServer();
+    const result = await callTool(fetcher, 'create_plan', projectTarget);
+    expect(result.isError).toBeFalsy();
+    expect(bodyOf(tempoCalls(fetcher)[0]!.init)).not.toHaveProperty('startTime');
+  });
+
+  it.each(['9:30', '24:00', '09:60', '09:30:00', 'noon'])(
+    'AC-1: rejects the invalid startTime %s without calling Tempo or Jira',
+    async (startTime) => {
+      const fetcher = mockFetch();
+      const result = await callTool(fetcher, 'create_plan', { ...base, issueKey: 'PROJ-42', startTime });
+      expect(result.isError).toBe(true);
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
+
   it('AC-6: returns Tempo errors as tool errors', async () => {
     const fetcher = mockFetch(tempo('POST', '/plans', () => new Response('Plan cannot be created', { status: 400 })));
     const result = await callTool(fetcher, 'create_plan', { ...base, planItemId: '10000', planItemType: 'PROJECT' });
