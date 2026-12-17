@@ -30,6 +30,7 @@ On connect, the server sends Taitopilvi's worklog instructions to the client in 
 
 Production runs at `https://jira-mcp.taitopilvi.app`:
 
+- Index page with setup instructions for AI tools (no sign-in needed): `https://jira-mcp.taitopilvi.app/`
 - MCP: `https://jira-mcp.taitopilvi.app/mcp`
 - Health (no credentials needed): `https://jira-mcp.taitopilvi.app/health`, which returns `{"status":"ok"}`
 
