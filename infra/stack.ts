@@ -121,6 +121,8 @@ export class JiraMcpStack extends Stack {
     });
 
     const integration = new HttpLambdaIntegration('McpIntegration', fn);
+    // Public setup instructions page.
+    api.addRoutes({ path: '/', methods: [HttpMethod.GET], integration });
     api.addRoutes({ path: '/mcp', methods: [HttpMethod.ANY], integration });
     api.addRoutes({ path: '/health', methods: [HttpMethod.GET], integration });
     // OAuth 2.1 authorization server for MCP clients (discovery, registration, sign-in, tokens).
