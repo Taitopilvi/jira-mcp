@@ -69,6 +69,8 @@ export function isWithinWorklogEditWindow(startDate: string, startTime?: string,
   return worklogStart(startDate, startTime).getTime() >= worklogEditCutoff(now).getTime();
 }
 
+const editWindowDescription = ` Only worklogs that started within the last ${WORKLOG_EDIT_WINDOW_DAYS} days (${WORKLOG_EDIT_WINDOW_DAYS} × 24 h before now, start read as UTC) can be updated or deleted; older worklogs are refused with a tool error.`;
+
 const formatUtc = (instant: Date) => `${instant.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
 
 /** The refusal message for a worklog start outside the edit window. */
@@ -222,7 +224,10 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
         'update_worklog',
         {
           title: 'Update Tempo worklog',
-          description: 'Update selected fields of an existing Tempo worklog while preserving its other values.',
+          description:
+            'Update selected fields of an existing Tempo worklog while preserving its other values.' +
+            editWindowDescription +
+            ` The new start date and time must also be within the last ${WORKLOG_EDIT_WINDOW_DAYS} days.`,
           inputSchema: z
             .object({
               tempoWorklogId: z.number().int().positive(),
@@ -246,6 +251,19 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
         async ({ tempoWorklogId, issueKey, ...changes }) => {
           try {
             const current = await tempo.getWorklog(tempoWorklogId);
+            const now = new Date();
+            if (!isWithinWorklogEditWindow(current.startDate, current.startTime, now)) {
+              return toolError(
+                new Error(worklogEditWindowMessage(tempoWorklogId, current.startDate, current.startTime, now)),
+              );
+            }
+            const newStartDate = changes.startDate ?? current.startDate;
+            const newStartTime = changes.startTime ?? current.startTime;
+            if (!isWithinWorklogEditWindow(newStartDate, newStartTime, now)) {
+              return toolError(
+                new Error(worklogEditWindowMessage(tempoWorklogId, newStartDate, newStartTime, now, 'would start')),
+              );
+            }
             const issueId = issueKey
               ? await jira.getIssueId(issueKey)
               : current.issue?.id !== undefined
@@ -260,8 +278,8 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
               authorAccountId,
               timeSpentSeconds: changes.timeSpentSeconds ?? current.timeSpentSeconds,
               billableSeconds: changes.billableSeconds ?? current.billableSeconds,
-              startDate: changes.startDate ?? current.startDate,
-              startTime: changes.startTime ?? current.startTime,
+              startDate: newStartDate,
+              startTime: newStartTime,
               description: changes.description ?? current.description,
               attributes: changes.attributes ?? current.attributes,
             });

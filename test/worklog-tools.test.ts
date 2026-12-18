@@ -1,0 +1,176 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTempoMcpHandler } from '../src/server.js';
+
+const tempoBase = 'https://api.tempo.io/4';
+const jiraBase = 'https://api.atlassian.com/ex/jira/cloud-id';
+const jiraConfig = { baseUrl: jiraBase, accessToken: 'jira-token' };
+const now = new Date('2026-12-18T12:00:00Z');
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+interface ToolResult {
+  isError?: boolean;
+  content: Array<{ type: string; text: string }>;
+  structuredContent?: Record<string, unknown>;
+}
+
+type Route = (url: URL, init: RequestInit) => Response | undefined;
+
+/** A fetch mock that answers Tempo and Jira requests through the given routes and records every call. */
+function mockFetch(...routes: Route[]) {
+  return vi.fn(async (input: string | URL | Request, init: RequestInit = {}) => {
+    const url = new URL(String(input));
+    for (const route of routes) {
+      const response = route(url, init);
+      if (response) return response;
+    }
+    throw new Error(`Unexpected request ${init.method ?? 'GET'} ${url}`);
+  });
+}
+
+const tempo =
+  (method: string, path: string, response: (init: RequestInit) => Response): Route =>
+  (url, init) =>
+    (init.method ?? 'GET') === method && url.pathname === `/4${path}` ? response(init) : undefined;
+
+async function callTool(fetcher: ReturnType<typeof mockFetch>, name: string, args: Record<string, unknown>) {
+  const handler = createTempoMcpHandler('tempo-token', fetcher as unknown as typeof fetch, jiraConfig);
+  const response = await handler.fetch(
+    new Request('https://example.test/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    }),
+  );
+  const body = await response.text();
+  await handler.close();
+  const data = body.startsWith('{')
+    ? body
+    : body
+        .split('\n')
+        .find((line) => line.startsWith('data: '))
+        ?.slice(6);
+  const payload = JSON.parse(data!) as { result?: ToolResult; error?: { message: string } };
+  if (payload.error) return { isError: true, content: [{ type: 'text', text: payload.error.message }] } as ToolResult;
+  return payload.result!;
+}
+
+const tempoCalls = (fetcher: ReturnType<typeof mockFetch>) =>
+  fetcher.mock.calls
+    .map(([input, init]) => ({ url: new URL(String(input)), method: init?.method ?? 'GET', init: init ?? {} }))
+    .filter(({ url }) => url.href.startsWith(tempoBase));
+
+const callsWith = (fetcher: ReturnType<typeof mockFetch>, method: string) =>
+  tempoCalls(fetcher).filter((call) => call.method === method);
+
+const worklog = (startDate: string, startTime?: string) => ({
+  tempoWorklogId: 7,
+  issue: { id: 10001, key: 'PROJ-1' },
+  author: { accountId: 'acc-1' },
+  timeSpentSeconds: 3600,
+  billableSeconds: 1800,
+  startDate,
+  ...(startTime === undefined ? {} : { startTime }),
+  description: 'Original description',
+  attributes: [{ key: '_Account_', value: 'ACC' }],
+});
+
+/** Tempo routes for worklog 7: GET returns the given worklog, PUT echoes the body, DELETE returns 204. */
+const worklogRoutes = (current: ReturnType<typeof worklog>) => [
+  tempo('GET', '/worklogs/7', () => json(current)),
+  tempo('PUT', '/worklogs/7', (init) => json({ ...current, ...JSON.parse(init.body as string) })),
+  tempo('DELETE', '/worklogs/7', () => new Response(null, { status: 204 })),
+];
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(now);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('update_worklog edit window', () => {
+  it('AC-1: refuses a worklog that started more than 14 × 24 h ago and sends no PUT', async () => {
+    const fetcher = mockFetch(...worklogRoutes(worklog('2026-11-20', '09:00:00')));
+
+    const result = await callTool(fetcher, 'update_worklog', { tempoWorklogId: 7, description: 'Changed' });
+
+    expect(result.isError).toBe(true);
+    const text = result.content[0]!.text;
+    expect(text).toContain('Tempo worklog 7');
+    expect(text).toContain('2026-11-20');
+    expect(text).toContain('14-day edit window');
+    expect(text).toContain('2026-12-04 12:00:00 UTC');
+    expect(callsWith(fetcher, 'GET').map(({ url }) => url.pathname)).toEqual(['/4/worklogs/7']);
+    expect(callsWith(fetcher, 'PUT')).toHaveLength(0);
+  });
+
+  it('AC-2: refuses moving a recent worklog to a start more than 14 × 24 h ago and sends no PUT', async () => {
+    const fetcher = mockFetch(...worklogRoutes(worklog('2026-12-17', '09:00:00')));
+
+    const result = await callTool(fetcher, 'update_worklog', {
+      tempoWorklogId: 7,
+      startDate: '2026-12-01',
+      startTime: '09:00:00',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain('Tempo worklog 7 would start on 2026-12-01');
+    expect(result.content[0]!.text).toContain('14-day edit window');
+    expect(callsWith(fetcher, 'PUT')).toHaveLength(0);
+  });
+
+  it('AC-2: refuses moving only the start time of a boundary-day worklog before the cutoff', async () => {
+    const fetcher = mockFetch(...worklogRoutes(worklog('2026-12-04', '13:00:00')));
+
+    const result = await callTool(fetcher, 'update_worklog', { tempoWorklogId: 7, startTime: '11:59:59' });
+
+    expect(result.isError).toBe(true);
+    expect(callsWith(fetcher, 'PUT')).toHaveLength(0);
+  });
+
+  it('AC-2: updates a recent worklog moved within the window and preserves unchanged fields', async () => {
+    const fetcher = mockFetch(...worklogRoutes(worklog('2026-12-17', '09:00:00')));
+
+    const result = await callTool(fetcher, 'update_worklog', { tempoWorklogId: 7, startDate: '2026-12-10' });
+
+    expect(result.isError).toBeFalsy();
+    const puts = callsWith(fetcher, 'PUT');
+    expect(puts).toHaveLength(1);
+    expect(JSON.parse(puts[0]!.init.body as string)).toMatchObject({
+      issueId: '10001',
+      authorAccountId: 'acc-1',
+      timeSpentSeconds: 3600,
+      billableSeconds: 1800,
+      startDate: '2026-12-10',
+      startTime: '09:00:00',
+      description: 'Original description',
+      attributes: [{ key: '_Account_', value: 'ACC' }],
+    });
+  });
+
+  it('AC-4: updates a worklog that started exactly 14 × 24 h ago and refuses one a second earlier', async () => {
+    const atCutoff = mockFetch(...worklogRoutes(worklog('2026-12-04', '12:00:00')));
+    const allowed = await callTool(atCutoff, 'update_worklog', { tempoWorklogId: 7, description: 'Changed' });
+    expect(allowed.isError).toBeFalsy();
+    expect(callsWith(atCutoff, 'PUT')).toHaveLength(1);
+
+    const pastCutoff = mockFetch(...worklogRoutes(worklog('2026-12-04', '11:59:59')));
+    const refused = await callTool(pastCutoff, 'update_worklog', { tempoWorklogId: 7, description: 'Changed' });
+    expect(refused.isError).toBe(true);
+    expect(callsWith(pastCutoff, 'PUT')).toHaveLength(0);
+  });
+
+  it('AC-4: treats an existing worklog without startTime as starting at 00:00:00 UTC', async () => {
+    vi.setSystemTime(new Date('2026-12-18T00:00:01Z'));
+    const fetcher = mockFetch(...worklogRoutes(worklog('2026-12-04')));
+
+    const result = await callTool(fetcher, 'update_worklog', { tempoWorklogId: 7, description: 'Changed' });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain('2026-12-04 at 00:00:00 UTC');
+    expect(callsWith(fetcher, 'PUT')).toHaveLength(0);
+  });
+});
