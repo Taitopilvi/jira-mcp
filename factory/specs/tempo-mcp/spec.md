@@ -32,19 +32,43 @@ The system SHALL provide the `get_issues` and `get_users` tools. `get_issues` SH
 - **THEN** only matching Jira users are returned with their account IDs, within the requested limit.
 
 ### Requirement: Tempo worklog management
-The system SHALL provide `create_worklog`, `update_worklog`, and `delete_worklog`. Creation SHALL resolve the supplied Jira issue key before creating the Tempo worklog. Update SHALL preserve existing values for fields not supplied by the caller. Deletion SHALL require `confirm: true`.
+The system SHALL provide `create_worklog`, `update_worklog`, and `delete_worklog`. Creation SHALL resolve the supplied Jira issue key before creating the Tempo worklog. Update SHALL preserve existing values for fields not supplied by the caller. Deletion SHALL require `confirm: true`. A worklog's start is its `startDate` and `startTime` (00:00:00 when there is no start time), read as UTC. The edit window is the 14 days (14 × 24 hours) before the current time. `update_worklog` and `delete_worklog` SHALL change only worklogs whose start is within the edit window. `update_worklog` SHALL NOT move a worklog's start outside the edit window. When these tools refuse, they SHALL make no change in Tempo and SHALL return a tool error that names the worklog ID, its start date, the 14-day limit and the earliest allowed start date. `create_worklog` SHALL NOT be limited by the edit window.
 
 #### Scenario: Create a worklog
 - **WHEN** a caller supplies a valid Jira issue key, author account ID, time, and start date to `create_worklog`
 - **THEN** the system resolves the Jira issue ID, creates the Tempo worklog, and returns its Tempo worklog ID.
 
+#### Scenario: Create an old worklog
+- **WHEN** a caller invokes `create_worklog` with a start date more than 14 days ago
+- **THEN** the worklog is created as before.
+
 #### Scenario: Update selected fields
-- **WHEN** a caller updates fewer than all fields of an existing worklog
+- **WHEN** a caller updates fewer than all fields of an existing worklog whose start is within the edit window
 - **THEN** the remaining fields are read from Tempo and preserved in the update.
+
+#### Scenario: Update an old worklog
+- **WHEN** a caller invokes `update_worklog` for a worklog whose start is more than 14 days ago
+- **THEN** the system returns a tool error saying the worklog is outside the 14-day edit window, and no Tempo update is made.
+
+#### Scenario: Move a worklog outside the edit window
+- **WHEN** a caller invokes `update_worklog` for a recent worklog with a `startDate` and `startTime` more than 14 days ago
+- **THEN** the system returns a tool error saying the new start is outside the 14-day edit window, and no Tempo update is made.
+
+#### Scenario: Delete a recent worklog
+- **WHEN** `delete_worklog` is called with `confirm: true` for a worklog whose start is within the edit window
+- **THEN** the system reads the worklog from Tempo, deletes it, and reports it as deleted.
+
+#### Scenario: Delete an old worklog
+- **WHEN** `delete_worklog` is called with `confirm: true` for a worklog whose start is more than 14 days ago
+- **THEN** the system returns a tool error saying the worklog is outside the 14-day edit window, and no Tempo deletion is made.
 
 #### Scenario: Delete without confirmation
 - **WHEN** `delete_worklog` is called without the literal `confirm: true`
 - **THEN** the request is rejected and no Tempo deletion is made.
+
+#### Scenario: Edit window boundary
+- **WHEN** a worklog's start is exactly 14 × 24 hours before the current time
+- **THEN** `update_worklog` and `delete_worklog` treat it as within the edit window.
 
 ### Requirement: Worklog retrieval and summaries
 The system SHALL provide `get_worklogs` and `summarize_worklogs` for a date range and the existing author, project, and issue filters. Retrieved worklogs SHALL include available Jira issue-key enrichment, descriptions, authors, time, billable time, and attributes. Summaries SHALL total worklogs by issue, author, or day, including total and billable hours.

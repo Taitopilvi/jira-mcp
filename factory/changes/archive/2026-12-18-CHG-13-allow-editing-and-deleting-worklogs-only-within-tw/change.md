@@ -2,7 +2,7 @@
 id: CHG-13
 title: Allow editing and deleting worklogs only within two weeks
 project: prj_3d7a81bd
-status: Implementing
+status: Archived
 revision: 14
 tier_floor: 1
 capabilities: []
