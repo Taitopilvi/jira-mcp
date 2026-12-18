@@ -50,6 +50,43 @@ const targetingMessage =
 const datesInOrder = ({ startDate, endDate }: { startDate?: string; endDate?: string }) =>
   !startDate || !endDate || startDate <= endDate;
 
+/** Worklogs that started more than this many days (× 24 h) ago cannot be updated or deleted through this server. */
+export const WORKLOG_EDIT_WINDOW_DAYS = 14;
+const editWindowMs = WORKLOG_EDIT_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+
+/** A worklog's start instant: `startDate` plus `startTime` (00:00:00 when missing), read as UTC. */
+export function worklogStart(startDate: string, startTime?: string): Date {
+  return new Date(`${startDate}T${startTime ?? '00:00:00'}Z`);
+}
+
+/** The earliest start that may still be changed: `now` minus 14 × 24 hours. */
+export function worklogEditCutoff(now: Date = new Date()): Date {
+  return new Date(now.getTime() - editWindowMs);
+}
+
+/** Whether a worklog starting at `startDate`/`startTime` is within the edit window (start at or after the cutoff). */
+export function isWithinWorklogEditWindow(startDate: string, startTime?: string, now: Date = new Date()): boolean {
+  return worklogStart(startDate, startTime).getTime() >= worklogEditCutoff(now).getTime();
+}
+
+const formatUtc = (instant: Date) => `${instant.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+
+/** The refusal message for a worklog start outside the edit window. */
+export function worklogEditWindowMessage(
+  tempoWorklogId: number,
+  startDate: string,
+  startTime: string | undefined,
+  now: Date = new Date(),
+  subject: 'starts' | 'would start' = 'starts',
+): string {
+  return (
+    `Tempo worklog ${tempoWorklogId} ${subject} on ${startDate} at ${startTime ?? '00:00:00'} UTC, ` +
+    `which is outside the ${WORKLOG_EDIT_WINDOW_DAYS}-day edit window: only worklogs that started within the last ` +
+    `${WORKLOG_EDIT_WINDOW_DAYS} days can be updated or deleted through this server. ` +
+    `The earliest allowed start date is ${formatUtc(worklogEditCutoff(now))}.`
+  );
+}
+
 /**
  * Built-in Finnish worklog guidance sent to MCP clients in the `initialize` response. Override it with the
  * `WORKLOG_INSTRUCTIONS` environment variable.
