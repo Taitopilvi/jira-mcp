@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTempoMcpHandler } from '../src/server.js';
 
@@ -53,6 +55,33 @@ async function callTool(fetcher: ReturnType<typeof mockFetch>, name: string, arg
   const payload = JSON.parse(data!) as { result?: ToolResult; error?: { message: string } };
   if (payload.error) return { isError: true, content: [{ type: 'text', text: payload.error.message }] } as ToolResult;
   return payload.result!;
+}
+
+const jiraIssues =
+  (issues: Array<{ id: string; key: string }>): Route =>
+  (url) =>
+    url.href === `${jiraBase}/rest/api/3/search/jql` ? json({ issues }) : undefined;
+
+async function listTools(): Promise<Array<{ name: string; description: string; inputSchema: unknown }>> {
+  const handler = createTempoMcpHandler('tempo-token', vi.fn() as unknown as typeof fetch, jiraConfig);
+  const response = await handler.fetch(
+    new Request('https://example.test/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    }),
+  );
+  const body = await response.text();
+  await handler.close();
+  const data = body.startsWith('{')
+    ? body
+    : body
+        .split('\n')
+        .find((line) => line.startsWith('data: '))
+        ?.slice(6);
+  return (
+    JSON.parse(data!) as { result: { tools: Array<{ name: string; description: string; inputSchema: unknown }> } }
+  ).result.tools;
 }
 
 const tempoCalls = (fetcher: ReturnType<typeof mockFetch>) =>
@@ -230,5 +259,106 @@ describe('delete_worklog edit window', () => {
     const atMidnight = mockFetch(...worklogRoutes(worklog('2026-12-04')));
     expect((await callTool(atMidnight, 'delete_worklog', { tempoWorklogId: 7, confirm: true })).isError).toBeFalsy();
     expect(callsWith(atMidnight, 'DELETE')).toHaveLength(1);
+  });
+});
+
+const dateSchema = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' };
+const filterProperties = {
+  from: dateSchema,
+  to: dateSchema,
+  authorAccountId: { type: 'string', minLength: 1 },
+  projectKey: { type: 'string', minLength: 1 },
+  issueKeys: { maxItems: 50, type: 'array', items: { type: 'string', minLength: 2 } },
+};
+const expectedSchemas: Record<string, unknown> = {
+  create_worklog: {
+    type: 'object',
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    properties: {
+      issueKey: {
+        type: 'string',
+        pattern: '^[A-Za-z][A-Za-z0-9_]*-\\d+$',
+        description: 'Jira issue key, for example PROJ-123',
+      },
+      timeSpentSeconds: { type: 'integer', exclusiveMinimum: 0, maximum: 9007199254740991 },
+      startDate: dateSchema,
+      startTime: { default: '09:00:00', type: 'string', pattern: '^\\d{2}:\\d{2}:\\d{2}$' },
+      authorAccountId: { type: 'string', minLength: 1, description: 'Atlassian account ID of the worklog author' },
+      description: { type: 'string', maxLength: 4000 },
+      billableSeconds: { type: 'integer', minimum: 0, maximum: 9007199254740991 },
+      attributes: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { key: { type: 'string', minLength: 1 }, value: { type: 'string' } },
+          required: ['key', 'value'],
+        },
+      },
+    },
+    required: ['issueKey', 'timeSpentSeconds', 'startDate', 'authorAccountId'],
+  },
+  get_worklogs: {
+    type: 'object',
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    properties: filterProperties,
+    required: ['from', 'to'],
+  },
+  summarize_worklogs: {
+    type: 'object',
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    properties: {
+      ...filterProperties,
+      groupBy: { default: 'issue', type: 'string', enum: ['issue', 'author', 'day'] },
+    },
+    required: ['from', 'to'],
+  },
+};
+
+describe('create and read worklog tools', () => {
+  it('AC-5: create_worklog still creates a worklog that starts more than 14 days ago', async () => {
+    const fetcher = mockFetch(
+      jiraIssues([{ id: '10001', key: 'PROJ-1' }]),
+      tempo('POST', '/worklogs', (init) => json({ tempoWorklogId: 99, ...JSON.parse(init.body as string) })),
+    );
+
+    const result = await callTool(fetcher, 'create_worklog', {
+      issueKey: 'PROJ-1',
+      timeSpentSeconds: 3600,
+      startDate: '2026-10-01',
+      authorAccountId: 'acc-1',
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.content[0]!.text).toBe('Created Tempo worklog 99 on PROJ-1.');
+    const posts = callsWith(fetcher, 'POST');
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(posts[0]!.init.body as string)).toMatchObject({ startDate: '2026-10-01', issueId: '10001' });
+  });
+
+  it('AC-5: keeps the create_worklog, get_worklogs and summarize_worklogs input schemas unchanged', async () => {
+    const tools = await listTools();
+    for (const [name, schema] of Object.entries(expectedSchemas)) {
+      expect(tools.find((tool) => tool.name === name)?.inputSchema).toEqual(schema);
+    }
+  });
+});
+
+describe('edit window documentation', () => {
+  it('AC-6: the update_worklog and delete_worklog descriptions state the 14-day limit', async () => {
+    const tools = await listTools();
+    for (const name of ['update_worklog', 'delete_worklog']) {
+      expect(tools.find((tool) => tool.name === name)?.description).toContain(
+        'Only worklogs that started within the last 14 days',
+      );
+    }
+    expect(tools.find((tool) => tool.name === 'create_worklog')?.description).not.toContain('14 days');
+  });
+
+  it('AC-6: the README tool list states the 14-day limit for update_worklog and delete_worklog', () => {
+    const readme = readFileSync(join(resolve(import.meta.dirname, '..'), 'README.md'), 'utf8');
+    for (const name of ['update_worklog', 'delete_worklog']) {
+      const line = readme.split('\n').find((entry) => entry.startsWith(`- \`${name}\``)) ?? '';
+      expect(line).toMatch(/only worklogs that started within the last 14 days/i);
+    }
   });
 });
