@@ -5,8 +5,8 @@ A serverless MCP server for Tempo Timesheets and Tempo Planner with OAuth sign-i
 - `get_issues` searches Jira by issue key or summary and returns issue ID/key mappings.
 - `get_users` searches Jira users and returns display-name/email-to-account-ID mappings.
 - `create_worklog` creates a Tempo worklog for a Jira issue.
-- `update_worklog` updates selected fields of an existing worklog while preserving the rest.
-- `delete_worklog` permanently deletes a worklog after explicit confirmation.
+- `update_worklog` updates selected fields of an existing worklog while preserving the rest. Only worklogs that started within the last 14 days (14 × 24 h before now; start date and time read as UTC, 00:00:00 when there is no start time) can be updated, and the new start must also be within the last 14 days; otherwise the tool returns an error and changes nothing.
+- `delete_worklog` permanently deletes a worklog after explicit confirmation. It reads the worklog first: only worklogs that started within the last 14 days can be deleted; older ones are refused with an error and kept. `create_worklog` has no such limit.
 - `get_worklogs` fetches individual worklogs—including Jira issue keys, descriptions, authors, time, billable time, and attributes—for a date range.
 - `summarize_worklogs` fetches a date range and totals worklogs by issue, author, or day.
 - `get_plans` lists Tempo Planner plans (time allocated to people), optionally filtered by a `from`/`to` date range (YYYY-MM-DD) and an `assigneeAccountId`. It reads every result page and adds Jira issue keys to `ISSUE` plan items.
