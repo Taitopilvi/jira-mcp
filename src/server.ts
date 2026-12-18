@@ -298,7 +298,8 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
         'delete_worklog',
         {
           title: 'Delete Tempo worklog',
-          description: 'Permanently delete an existing Tempo worklog. Requires explicit confirmation.',
+          description:
+            'Permanently delete an existing Tempo worklog. Requires explicit confirmation.' + editWindowDescription,
           inputSchema: z.object({
             tempoWorklogId: z.number().int().positive(),
             confirm: z.literal(true).describe('Must be true to confirm permanent deletion'),
@@ -307,6 +308,13 @@ export function createTempoMcpHandler(token: string, fetcher: typeof fetch = fet
         },
         async ({ tempoWorklogId }) => {
           try {
+            const current = await tempo.getWorklog(tempoWorklogId);
+            const now = new Date();
+            if (!isWithinWorklogEditWindow(current.startDate, current.startTime, now)) {
+              return toolError(
+                new Error(worklogEditWindowMessage(tempoWorklogId, current.startDate, current.startTime, now)),
+              );
+            }
             await tempo.deleteWorklog(tempoWorklogId);
             const result = { tempoWorklogId, deleted: true };
             return {

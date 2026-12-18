@@ -174,3 +174,61 @@ describe('update_worklog edit window', () => {
     expect(callsWith(fetcher, 'PUT')).toHaveLength(0);
   });
 });
+
+describe('delete_worklog edit window', () => {
+  it('AC-3: refuses a worklog that started more than 14 × 24 h ago after reading it, and sends no DELETE', async () => {
+    const fetcher = mockFetch(...worklogRoutes(worklog('2026-11-20', '09:00:00')));
+
+    const result = await callTool(fetcher, 'delete_worklog', { tempoWorklogId: 7, confirm: true });
+
+    expect(result.isError).toBe(true);
+    const text = result.content[0]!.text;
+    expect(text).toContain('Tempo worklog 7');
+    expect(text).toContain('2026-11-20');
+    expect(text).toContain('14-day edit window');
+    expect(text).toContain('2026-12-04 12:00:00 UTC');
+    expect(callsWith(fetcher, 'GET').map(({ url }) => url.pathname)).toEqual(['/4/worklogs/7']);
+    expect(callsWith(fetcher, 'DELETE')).toHaveLength(0);
+  });
+
+  it('AC-3: reads a recent worklog first and then deletes it', async () => {
+    const fetcher = mockFetch(...worklogRoutes(worklog('2026-12-17', '09:00:00')));
+
+    const result = await callTool(fetcher, 'delete_worklog', { tempoWorklogId: 7, confirm: true });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toEqual({ tempoWorklogId: 7, deleted: true });
+    expect(tempoCalls(fetcher).map(({ method, url }) => `${method} ${url.pathname}`)).toEqual([
+      'GET /4/worklogs/7',
+      'DELETE /4/worklogs/7',
+    ]);
+  });
+
+  it('AC-3: still rejects a deletion without confirm: true and makes no Tempo request', async () => {
+    const fetcher = mockFetch(...worklogRoutes(worklog('2026-12-17', '09:00:00')));
+
+    const result = await callTool(fetcher, 'delete_worklog', { tempoWorklogId: 7 });
+
+    expect(result.isError).toBe(true);
+    expect(callsWith(fetcher, 'DELETE')).toHaveLength(0);
+  });
+
+  it('AC-4: deletes a worklog that started exactly 14 × 24 h ago and refuses one a second earlier', async () => {
+    const atCutoff = mockFetch(...worklogRoutes(worklog('2026-12-04', '12:00:00')));
+    const allowed = await callTool(atCutoff, 'delete_worklog', { tempoWorklogId: 7, confirm: true });
+    expect(allowed.isError).toBeFalsy();
+    expect(callsWith(atCutoff, 'DELETE')).toHaveLength(1);
+
+    const pastCutoff = mockFetch(...worklogRoutes(worklog('2026-12-04', '11:59:59')));
+    const refused = await callTool(pastCutoff, 'delete_worklog', { tempoWorklogId: 7, confirm: true });
+    expect(refused.isError).toBe(true);
+    expect(callsWith(pastCutoff, 'DELETE')).toHaveLength(0);
+  });
+
+  it('AC-4: treats a worklog without startTime as starting at 00:00:00 UTC when deleting', async () => {
+    vi.setSystemTime(new Date('2026-12-18T00:00:00Z'));
+    const atMidnight = mockFetch(...worklogRoutes(worklog('2026-12-04')));
+    expect((await callTool(atMidnight, 'delete_worklog', { tempoWorklogId: 7, confirm: true })).isError).toBeFalsy();
+    expect(callsWith(atMidnight, 'DELETE')).toHaveLength(1);
+  });
+});
